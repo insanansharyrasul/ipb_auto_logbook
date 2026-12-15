@@ -143,6 +143,21 @@ def resolve_to_absolute_path(file_path: str) -> str:
     return str((_base_dir() / file_path).resolve())
 
 
+def resolve_attachment_path(file_path: str) -> Optional[Path]:
+    """Resolve an attachment path, falling back to files/ for bare relative names."""
+    cleaned = file_path.strip()
+    if not cleaned:
+        return None
+    candidate = Path(cleaned)
+    if candidate.is_absolute():
+        return candidate if candidate.is_file() else None
+    for base in (_base_dir(), _base_dir() / "files"):
+        resolved = (base / candidate).resolve()
+        if resolved.is_file():
+            return resolved
+    return None
+
+
 def clean_string(string: str) -> str:
     """Normalize a string: lowercase and strip whitespace."""
     return string.lower().replace(" ", "")
@@ -357,11 +372,13 @@ class LogbookAutomator:
             page.get_by_placeholder("Topik").fill(row["keterangan"])
 
             # File
-            file_path = resolve_to_absolute_path(row["file"])
-            if not Path(file_path).exists():
-                self._log_cb(f"File not found: {file_path}")
+            resolved_file = resolve_attachment_path(row["file"])
+            if resolved_file is None:
+                self._log_cb(
+                    f"File tidak ditemukan: {resolve_to_absolute_path(row['file'])}"
+                )
                 return False
-            page.locator("#File").set_input_files(file_path)
+            page.locator("#File").set_input_files(str(resolved_file))
 
             return True
 
@@ -397,6 +414,13 @@ if __name__ == "__main__":
         Path(resolve_to_absolute_path("data.csv")).parent
         == Path(__file__).parent.parent
     )
+
+    # Attachment fallback resolves bare filenames under files/ as well as files/...
+    expected_example = (Path(__file__).parent.parent / "files" / "example_file.txt").resolve()
+    assert resolve_attachment_path("files/example_file.txt") == expected_example
+    assert resolve_attachment_path("example_file.txt") == expected_example
+    assert resolve_attachment_path("") is None
+    assert resolve_attachment_path("definitely_missing_12345.jpg") is None
 
     # Robust CSV parsing checks: BOM, semicolon delimiter, header casing/spaces,
     # dropdown normalization, invalid dropdown warning, blank rows, and cp1252.
