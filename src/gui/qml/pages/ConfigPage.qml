@@ -43,10 +43,43 @@ Item {
                     spacing: Theme.spaceLg
                     FieldLabel { text: "Password" }
                     AppTextField {
+                        id: passwordField
+                        property bool showPassword: false
                         Layout.fillWidth: true
-                        echoMode: TextInput.Password
+                        echoMode: showPassword ? TextInput.Normal : TextInput.Password
+                        rightPadding: 40
                         text: Controller.password
                         onTextEdited: Controller.password = text
+
+                        MouseArea {
+                            id: eyeToggle
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.spaceXs
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 30
+                            height: 30
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: passwordField.showPassword = !passwordField.showPassword
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radiusXs
+                                color: eyeToggle.containsMouse ? Theme.surfaceHover : "transparent"
+                            }
+
+                            Image {
+                                anchors.centerIn: parent
+                                source: passwordField.showPassword ? "../icons/eye-off.svg" : "../icons/eye.svg"
+                                sourceSize.width: 18
+                                sourceSize.height: 18
+                                opacity: eyeToggle.containsMouse ? 1.0 : 0.75
+                            }
+
+                            ToolTip.visible: eyeToggle.containsMouse
+                            ToolTip.text: passwordField.showPassword ? "Hide password" : "Show password"
+                            ToolTip.delay: 400
+                        }
                     }
                 }
             }
