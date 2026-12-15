@@ -256,7 +256,7 @@ class LogbookAutomator:
                     # Click "Tambah" for next entry
                     if i < total - 1:
                         try:
-                            page.get_by_text("Tambah").first.click()
+                            page.get_by_text("Tambah", exact=True).first.click()
                         except Exception:
                             self._log_cb("⚠ Could not click 'Tambah' for next entry")
 
@@ -318,7 +318,7 @@ class LogbookAutomator:
             page.goto(self.PORTAL_AKTIVITAS)
             row_matcher = f"{self.config.row_number} {self.config.semester}"
             page.get_by_role("row", name=row_matcher).get_by_role("link").nth(2).click()
-            page.get_by_text("Tambah").click()
+            page.get_by_text("Tambah", exact=True).first.click()
             self._log_cb("Form opened")
             return True
         except Exception as e:

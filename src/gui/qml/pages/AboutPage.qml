@@ -38,32 +38,28 @@ Item {
             }
 
             Card {
+                title: "Project Founder"
+                Layout.fillWidth: true
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Insan Anshary Rasul (https://github.com/insanansharyrasul)"
+                    color: Theme.textSoft
+                    font.pixelSize: Theme.fontSize
+                }
+            }
+
+            Card {
                 title: "Contributors"
                 Layout.fillWidth: true
 
                 Repeater {
                     model: [
-                        "Insan Anshary Rasul (https://github.com/insanansharyrasul)",
-                        "Aghnat Hasya Sayyidina (https://github.com/aghnaths)",
-                        "Rafif Muhammad Faras (https://github.com/Raphcel)"
+                        "Aghnat Hasya Sayyidina (https://github.com/AghnatHs)",
+                        "Rafif Farras (https://github.com/Raphcel)",
+                        "Raihan Putra Kirana (https://github.com/raihanpka)",
+                        "Walid Nadirul Ahnaf (https://github.com/walidan-nadilaw)"
                     ]
-
-                    Text {
-                        required property string modelData
-                        Layout.fillWidth: true
-                        text: modelData
-                        color: Theme.textSoft
-                        font.pixelSize: Theme.fontSize
-                    }
-                }
-            }
-
-            Card {
-                title: "Donators"
-                Layout.fillWidth: true
-
-                Repeater {
-                    model: ["Walid Nadirul Ahnaf (https://github.com/walidan-nadilaw)"]
 
                     Text {
                         required property string modelData
@@ -81,7 +77,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Original repository: github.com/insanansharyrasul/ipb_auto_logbook"
+                    text: "Repository: https://github.com/insanansharyrasul/ipb_auto_logbook"
                     color: Theme.textSoft
                     font.pixelSize: Theme.fontSize
                 }
