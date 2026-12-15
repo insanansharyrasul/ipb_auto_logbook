@@ -3,7 +3,7 @@
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![Playwright](https://img.shields.io/badge/Playwright-1.57-green?logo=playwright&logoColor=white)](https://playwright.dev/python/)
 [![PyQt6](https://img.shields.io/badge/PyQt6-6.11-orange?logo=qt&logoColor=white)](https://www.qt.io/)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![Code style: black](<https://img.shields.io/badge/code%20style-black-000000.svg>)](https://github.com/psf/black)
 [![Build Multiplatform](https://github.com/insanansharyrasul/ipb_auto_logbook/actions/workflows/build.yml/badge.svg)](https://github.com/insanansharyrasul/ipb_auto_logbook/actions)
 [![GPL v3 License](https://img.shields.io/badge/License-GPL_v3-blue.svg)](LICENSE)
 
@@ -16,6 +16,7 @@
 ---
 
 ## Table of Contents
+
 - [Key Features](#key-features)
 - [Environment Setup](#environment-setup)
 - [Quick Start Guide](#quick-start-guide)
@@ -25,7 +26,7 @@
 - [Configuration Guide](#configuration-guide)
 - [CSV Format](#csv-format)
 - [Project Structure](#project-structure)
-- [Maintainers & Contributors](#maintainers--contributors)
+- [Maintainers &amp; Contributors](#maintainers--contributors)
 - [License](#license)
 
 ---
@@ -44,22 +45,29 @@
 ## Environment Setup
 
 ### Prerequisites
+
 To run the Python-based version (GUI / CLI), ensure you have installed:
-*   **Python 3.13+**
-*   *(Optional)* **`uv`** package manager for faster dependency installation and execution.
+
+* **Python 3.13+**
+* *(Optional)* **`uv`** package manager for faster dependency installation and execution.
 
 ### Step 1: Clone the Repository
+
 Clone this repository to your local machine:
+
 ```bash
 git clone https://github.com/insanansharyrasul/ipb_auto_logbook.git
 cd ipb_auto_logbook
 ```
 
 ### Step 2: Install Dependencies
+
 Choose one of the installation methods below (Standard Python or using `uv`):
 
 #### Method A: Standard Python (venv + pip)
+
 Create a virtual environment and install the required packages:
+
 ```bash
 # Create virtual environment
 python3 -m venv .venv
@@ -78,7 +86,9 @@ playwright install chromium
 ```
 
 #### Method B: Using `uv` Package Manager (Fast Alternative)
+
 If you have `uv` installed, simply run:
+
 ```bash
 uv venv
 uv pip install -r requirements.txt
@@ -94,23 +104,25 @@ uv run playwright install chromium
 Run the interactive desktop application with:
 
 #### Using Standard Python (ensure Virtual Environment is active):
+
 ```bash
 python gui_app.py
 ```
 
 #### Using `uv`:
+
 ```bash
 uv run python gui_app.py
 ```
 
 The desktop app will open with 4 main tabs:
 
-| Tab              | Usage                                                                                           |
-| :--------------- | :---------------------------------------------------------------------------------------------- |
-| **Config**       | Enter portal credentials, mentor name, row number, academic semester, and select the CSV file.  |
+| Tab                    | Usage                                                                                          |
+| :--------------------- | :--------------------------------------------------------------------------------------------- |
+| **Config**       | Enter portal credentials, mentor name, row number, academic semester, and select the CSV file. |
 | **Logbook Data** | View and edit your logbook entries directly inside an interactive, visual table.               |
-| **Run**          | Start or stop the automation process with a visual progress bar and real-time activity logs.    |
-| **About**        | Version details, project maintainers, and license.                                              |
+| **Run**          | Start or stop the automation process with a visual progress bar and real-time activity logs.   |
+| **About**        | Version details, project maintainers, and license.                                             |
 
 ---
 
@@ -118,14 +130,14 @@ The desktop app will open with 4 main tabs:
 
 If you don't want to install Python or Playwright on your computer, you can run the extension directly in your web browser:
 
-1.  Open Google Chrome and navigate to `chrome://extensions/`.
-2.  Enable **Developer mode** in the top-right corner.
-3.  Click **Load unpacked** in the top-left corner.
-4.  Select the [`src/chrome-extension/`](./src/chrome-extension/) folder inside this repository.
-5.  Open the IPB Student Portal in Chrome and navigate to the **Aktivitas Kampus Merdeka** page: `https://studentportal.ipb.ac.id/Kegiatan/AktivitasKampusMerdeka`.
-6.  Click the floating document icon (📄) in the **top-right corner** of the page to open the control panel. (Refresh/reload the tab if the icon does not appear).
-7.  Set the Dosen, Row Number, and Semester parameters, upload your logbook CSV file, and choose your proof files.
-8.  Press **Mulai Pengisian**. The extension will automatically open the modal form, fill in fields, upload attachments, submit each entry, and loop through the queue in real-time.
+1. Open Google Chrome and navigate to `chrome://extensions/`.
+2. Enable **Developer mode** in the top-right corner.
+3. Click **Load unpacked** in the top-left corner.
+4. Select the [`src/chrome-extension/`](./src/chrome-extension/) folder inside this repository.
+5. Open the IPB Student Portal in Chrome and navigate to the **Aktivitas Kampus Merdeka** page: `https://studentportal.ipb.ac.id/Kegiatan/AktivitasKampusMerdeka`.
+6. Click the floating document icon (📄) in the **top-right corner** of the page to open the control panel. (Refresh/reload the tab if the icon does not appear).
+7. Set the Dosen, Row Number, and Semester parameters, upload your logbook CSV file, and choose your proof files.
+8. Press **Mulai Pengisian**. The extension will automatically open the modal form, fill in fields, upload attachments, submit each entry, and loop through the queue in real-time.
 
 ---
 
@@ -134,21 +146,24 @@ If you don't want to install Python or Playwright on your computer, you can run 
 Run the interactive terminal-based script with:
 
 #### Using Standard Python (ensure Virtual Environment is active):
+
 ```bash
 python main.py
 ```
 
 #### Using `uv`:
+
 ```bash
 uv run python main.py
 ```
 
 The CLI will prompt you for configuration values step-by-step:
-*   Portal Username & Password (password input is masked for security).
-*   Mentor name (Dosen Penggerak - must match the portal text exactly).
-*   Row Number of your MBKM activity.
-*   Academic Semester.
-*   Path to your logbook CSV file.
+
+* Portal Username & Password (password input is masked for security).
+* Mentor name (Dosen Penggerak - must match the portal text exactly).
+* Row Number of your MBKM activity.
+* Academic Semester.
+* Path to your logbook CSV file.
 
 ---
 
@@ -156,11 +171,11 @@ The CLI will prompt you for configuration values step-by-step:
 
 Use the following guidelines to enter configurations so the automator can find the correct activity row:
 
-| Config Field            | Where to find it in the Student Portal                                                                                        | Example Input                        |
-| :---------------------- | :---------------------------------------------------------------------------------------------------------------------------- | :----------------------------------- |
-| **Dosen**               | Go to Activity details $\rightarrow$ Log $\rightarrow$ Tambah. Copy the full name of the Dosen Penggerak from the dropdown.   | `"Jeffrey Einstein, S.Komp., Ph.D."` |
-| **Row Number (Baris)**  | Indicated in the leftmost column (`No`) of the main Activities table. Enter the ID number, not your manual count.             | `"1"`                                |
-| **Semester**            | Indicated in the `Tahun Semester` column of the main Activities table. Must be written exactly as is.                         | `"2026/2027 Semester Genap"`         |
+| Config Field                 | Where to find it in the Student Portal                                                                                          | Example Input                          |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------- |
+| **Dosen**              | Go to Activity details $\rightarrow$ Log $\rightarrow$ Tambah. Copy the full name of the Dosen Penggerak from the dropdown. | `"Jeffrey Einstein, S.Komp., Ph.D."` |
+| **Row Number (Baris)** | Indicated in the leftmost column (`No`) of the main Activities table. Enter the ID number, not your manual count.             | `"1"`                                |
+| **Semester**           | Indicated in the `Tahun Semester` column of the main Activities table. Must be written exactly as is.                         | `"2026/2027 Semester Genap"`         |
 
 > [!IMPORTANT]
 > The automation system combines the `Row Number` and `Semester` values (format: `"<Row Number> <Semester>"`) to identify and click the correct activity row on the portal table.
@@ -174,16 +189,16 @@ The logbook CSV file must contain **8 columns** with lowercase headers.
 > [!NOTE]
 > Double quotes around fields are optional. Standard spreadsheet software (like Microsoft Excel or Google Sheets) will automatically wrap values in double quotes only if they contain commas or newlines. Both quoted and unquoted formats are fully supported.
 
-| Column        | Description                                            | Example Value                                  |
-| :------------ | :----------------------------------------------------- | :--------------------------------------------- |
-| `tanggal`     | Date of the activity (format DD/MM/YYYY)               | `04/02/2026`                                   |
-| `mulai`       | Start time (format HH:MM)                              | `15:00`                                        |
-| `selesai`     | End time (format HH:MM)                                | `16:00`                                        |
-| `keterangan`  | Description/topic of the daily activity                | `"Diskusi project dan pembagian jobdesk"`      |
-| `file`        | Relative path to proof attachment inside [`files/`](./files/)      | `files/bukti_04_02_2026.png`                   |
-| `tipe`        | Type of activity (`offline` / `online` / `hybrid`)     | `offline`                                      |
-| `lokasi`      | Specific location where the activity took place        | `SC IPB`                                       |
-| `berita`      | Category of activity (`kegiatan` / `ujian` / `bimbingan`)| `kegiatan`                                     |
+| Column         | Description                                                     | Example Value                               |
+| :------------- | :-------------------------------------------------------------- | :------------------------------------------ |
+| `tanggal`    | Date of the activity (format DD/MM/YYYY)                        | `04/02/2026`                              |
+| `mulai`      | Start time (format HH:MM)                                       | `15:00`                                   |
+| `selesai`    | End time (format HH:MM)                                         | `16:00`                                   |
+| `keterangan` | Description/topic of the daily activity                         | `"Diskusi project dan pembagian jobdesk"` |
+| `file`       | Relative path to proof attachment inside [`files/`](./files/)  | `files/bukti_04_02_2026.png`              |
+| `tipe`       | Type of activity (`offline` / `online` / `hybrid`)        | `offline`                                 |
+| `lokasi`     | Specific location where the activity took place                 | `SC IPB`                                  |
+| `berita`     | Category of activity (`kegiatan` / `ujian` / `bimbingan`) | `kegiatan`                                |
 
 *Supported attachment file formats: `.png`, `.jpeg`, `.jpg`, `.pdf`.*
 *You can download a ready-to-use CSV template directly from the Chrome Extension panel, or use the sample [data.csv](./data.csv) file.*
@@ -219,12 +234,15 @@ ipb_auto_logbook/
 ## Maintainers & Contributors
 
 ### Project Founder
-*   **Insan Anshary Rasul** - [@insanansharyrasul](https://github.com/insanansharyrasul)
+
+* **Insan Anshary Rasul** - [@insanansharyrasul](https://github.com/insanansharyrasul)
 
 ### Contributors
-*   **Aghnat Hasya Sayyidina** - [@AghnatHs](https://github.com/AghnatHs)
-*   **Rafif Farras** - [@Raphcel](https://github.com/Raphcel)
-*   **Raihan Putra Kirana** - [@raihanpka](https://github.com/raihanpka)
+
+* **Aghnat Hasya Sayyidina** - [@AghnatHs](https://github.com/AghnatHs)
+* **Rafif Farras** - [@Raphcel](https://github.com/Raphcel)
+* **Raihan Putra Kirana** - [@raihanpka](https://github.com/raihanpka)
+* **Walid Nadirul Ahnaf** - [@walidan-nadilaw](https://github.com/walidan-nadilaw)
 
 ---
 

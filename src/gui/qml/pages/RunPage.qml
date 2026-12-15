@@ -76,6 +76,28 @@ Item {
                     }
                 }
             }
+
+            Rectangle {
+                visible: Controller.hasUnsavedChanges
+                Layout.fillWidth: true
+                implicitHeight: unsavedRunText.implicitHeight + Theme.spaceSm * 2
+                radius: Theme.radiusSm
+                color: "#FFFBEB"
+                border.width: 1
+                border.color: "#F59E0B"
+
+                Text {
+                    id: unsavedRunText
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: Theme.spaceSm
+                    text: "⚠ Ada perubahan di Logbook Data yang belum disimpan. Simpan CSV terlebih dahulu, atau otomasi akan memakai file terakhir di disk."
+                    color: "#B45309"
+                    font.pixelSize: Theme.fontSizeSmall
+                    wrapMode: Text.Wrap
+                }
+            }
         }
 
         Card {

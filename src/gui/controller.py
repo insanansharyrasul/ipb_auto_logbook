@@ -16,13 +16,17 @@ from PyQt6.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt6.QtWidgets import QFileDialog
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from src.automator import (
+    BERITA_OPTIONS,
     CSV_COLUMNS,
     LogbookAutomator,
     LogbookConfig,
-    resolve_to_absolute_path,
+    TIPE_OPTIONS,
+    clean_string,
+    is_blank_row,
+    read_csv_rows,
 )
 
 _ROLE0 = int(Qt.ItemDataRole.UserRole)
@@ -32,14 +36,20 @@ _JSON_FILTERS = ["JSON files (*.json)", "All files (*)"]
 
 
 def _normalized(row: dict) -> dict[str, str]:
-    """A row with every CSV column, blank tipe/berita filled with defaults."""
-    return {c: str(row.get(c) or _DEFAULTS.get(c, "")) for c in CSV_COLUMNS}
+    """A row with every CSV column, normalizing tipe/berita to valid defaults."""
+    normalized = {c: str(row.get(c) or "").strip() for c in CSV_COLUMNS}
+    tipe = clean_string(normalized["tipe"])
+    normalized["tipe"] = tipe if tipe in TIPE_OPTIONS else _DEFAULTS["tipe"]
+    berita = clean_string(normalized["berita"])
+    normalized["berita"] = berita if berita in BERITA_OPTIONS else _DEFAULTS["berita"]
+    return normalized
 
 
 class LogbookRowsModel(QAbstractListModel):
     """Editable list of CSV rows, one role per column."""
 
     countChanged = pyqtSignal()
+    modified = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -69,9 +79,12 @@ class LogbookRowsModel(QAbstractListModel):
     def setField(self, row: int, column: str, value: str) -> None:  # noqa: N802
         if column not in CSV_COLUMNS or not 0 <= row < len(self._rows):
             return
+        if self._rows[row][column] == value:
+            return
         self._rows[row][column] = value
         index = self.index(row, 0)
         self.dataChanged.emit(index, index, [_ROLE0 + CSV_COLUMNS.index(column)])
+        self.modified.emit()
 
     @pyqtSlot()
     def addRow(self) -> None:  # noqa: N802
@@ -79,6 +92,7 @@ class LogbookRowsModel(QAbstractListModel):
         self._rows.append(_normalized({}))
         self.endInsertRows()
         self.countChanged.emit()
+        self.modified.emit()
 
     @pyqtSlot()
     def removeLastRow(self) -> None:  # noqa: N802
@@ -89,6 +103,7 @@ class LogbookRowsModel(QAbstractListModel):
         self._rows.pop()
         self.endRemoveRows()
         self.countChanged.emit()
+        self.modified.emit()
 
     # -- Python API --------------------------------------------------------
 
@@ -96,6 +111,17 @@ class LogbookRowsModel(QAbstractListModel):
         self.beginResetModel()
         self._rows = [_normalized(row) for row in rows]
         self.endResetModel()
+        self.countChanged.emit()
+
+    def pad_to(self, min_count: int) -> None:
+        """Ensure at least min_count rows exist without marking the model dirty."""
+        missing = min_count - len(self._rows)
+        if missing <= 0:
+            return
+        start = len(self._rows)
+        self.beginInsertRows(QModelIndex(), start, start + missing - 1)
+        self._rows.extend(_normalized({}) for _ in range(missing))
+        self.endInsertRows()
         self.countChanged.emit()
 
     def to_rows(self) -> list[dict[str, str]]:
@@ -146,6 +172,8 @@ class AppController(QObject):
     statusKindChanged = pyqtSignal()
     progressChanged = pyqtSignal()
     logTextChanged = pyqtSignal()
+    dataMessageChanged = pyqtSignal()
+    unsavedChangesChanged = pyqtSignal()
 
     username = _config_prop(str, "username", configChanged)
     password = _config_prop(str, "password", configChanged)
@@ -166,8 +194,12 @@ class AppController(QObject):
         self._progress_current = 0
         self._progress_total = 0
         self._log_text = ""
+        self._data_message = ""
+        self._data_message_kind = "idle"
+        self._has_unsaved_changes = False
         self._worker: _RunWorker | None = None
         self._rows_model = LogbookRowsModel()
+        self._rows_model.modified.connect(self._mark_unsaved)
 
     @pyqtProperty(QObject, constant=True)
     def rows(self) -> LogbookRowsModel:
@@ -204,6 +236,22 @@ class AppController(QObject):
     @pyqtProperty(str, notify=logTextChanged)
     def logText(self) -> str:
         return self._log_text
+
+    @pyqtProperty(str, notify=dataMessageChanged)
+    def dataMessage(self) -> str:
+        return self._data_message
+
+    @pyqtProperty(str, notify=dataMessageChanged)
+    def dataMessageKind(self) -> str:
+        return self._data_message_kind
+
+    @pyqtProperty(bool, notify=unsavedChangesChanged)
+    def hasUnsavedChanges(self) -> bool:
+        return self._has_unsaved_changes
+
+    @pyqtSlot()
+    def clearDataMessage(self) -> None:  # noqa: N802
+        self._set_data_message("", "idle")
 
     # ------------------------------------------------------------------
     # File actions
@@ -259,14 +307,20 @@ class AppController(QObject):
         if not (path := self._choose_file("Save CSV", _CSV_FILTERS, "csv")):
             return
         try:
-            data = self._rows_model.to_rows()
+            data = [r for r in self._rows_model.to_rows() if not is_blank_row(r)]
             with open(path, "w", newline="", encoding="utf-8") as handle:
                 writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
                 writer.writeheader()
                 writer.writerows(data)
-            self._log(f"Saved {len(data)} rows to {path}")
+            self.csvPath = path
+            self._set_unsaved_changes(False)
+            msg = f"Berhasil menyimpan {len(data)} baris ke {path}"
+            self._set_data_message(msg, "success")
+            self._log(msg)
         except Exception as exc:
-            self._log(f"Failed to save CSV: {exc}")
+            msg = f"Gagal menyimpan CSV: {exc}"
+            self._set_data_message(msg, "error")
+            self._log(f"❌ {msg}")
 
     @pyqtSlot(int)
     def chooseRowFile(self, row: int) -> None:
@@ -277,17 +331,31 @@ class AppController(QObject):
     def loadCsv(self) -> None:
         path = self._config.csv_path.strip()
         if not path:
-            self._log("⚠ No CSV file selected.")
+            msg = "Belum ada file CSV yang dipilih."
+            self._set_data_message(msg, "warning")
+            self._log(f"⚠ {msg}")
             return
         try:
-            with open(resolve_to_absolute_path(path), newline="", encoding="utf-8") as handle:
-                rows = list(csv.DictReader(handle))
-            self._rows_model.load(rows)
-            while self._rows_model.count < 3:
-                self._rows_model.addRow()
-            self._log(f"Loaded {len(rows)} rows from {path}")
+            result = read_csv_rows(path)
+            self._rows_model.load(result.rows)
+            self._rows_model.pad_to(3)
+            self._set_unsaved_changes(False)
+
+            if result.warnings:
+                for warning in result.warnings:
+                    self._log(f"⚠ {warning}")
+                summary = f"Dimuat {len(result.rows)} baris dengan peringatan:\n" + "\n".join(
+                    f"• {w}" for w in result.warnings
+                )
+                self._set_data_message(summary, "warning")
+            else:
+                msg = f"Berhasil memuat {len(result.rows)} baris dari {path}"
+                self._set_data_message(msg, "success")
+                self._log(msg)
         except Exception as exc:
-            self._log(f"Failed to load CSV: {exc}")
+            msg = f"Gagal memuat CSV: {exc}"
+            self._set_data_message(msg, "error")
+            self._log(f"❌ {msg}")
 
     # ------------------------------------------------------------------
     # Automation actions
@@ -299,8 +367,20 @@ class AppController(QObject):
             return
         config = self._gather_config()
         if not config.username or not config.password:
-            self._log("⚠ Username and password are required.")
+            self._log("⚠ Username dan password wajib diisi.")
             return
+
+        if self._has_unsaved_changes:
+            reply = QMessageBox.question(
+                None,
+                "Perubahan Belum Disimpan",
+                "Ada perubahan di Logbook Data yang belum disimpan.\n"
+                "Tetap jalankan menggunakan file yang ada di disk?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
 
         self._worker = _RunWorker(config)
         self._worker.progress.connect(self._on_progress)
@@ -345,6 +425,20 @@ class AppController(QObject):
             self._set_status("Running...", "running")
         else:
             self._set_status("Ready", "idle")
+
+    def _mark_unsaved(self) -> None:
+        self._set_unsaved_changes(True)
+
+    def _set_unsaved_changes(self, dirty: bool) -> None:
+        if self._has_unsaved_changes != dirty:
+            self._has_unsaved_changes = dirty
+            self.unsavedChangesChanged.emit()
+
+    def _set_data_message(self, text: str, kind: str) -> None:
+        if self._data_message != text or self._data_message_kind != kind:
+            self._data_message = text
+            self._data_message_kind = kind
+            self.dataMessageChanged.emit()
 
     def _set_status(self, text: str, kind: str) -> None:
         if self._status_text != text:

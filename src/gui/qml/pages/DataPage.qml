@@ -42,7 +42,83 @@ Item {
                 variant: "primary"
                 onClicked: Controller.chooseSaveCsv()
             }
+            Rectangle {
+                visible: Controller.hasUnsavedChanges
+                implicitWidth: unsavedLabel.implicitWidth + Theme.spaceMd * 2
+                implicitHeight: 28
+                radius: 14
+                color: "#FEF3C7"
+                border.width: 1
+                border.color: "#F59E0B"
+
+                Text {
+                    id: unsavedLabel
+                    anchors.centerIn: parent
+                    text: "• Belum disimpan"
+                    color: "#B45309"
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.weight: Font.DemiBold
+                }
+            }
             Item { Layout.fillWidth: true }
+        }
+
+        Rectangle {
+            id: dataBanner
+            visible: Controller.dataMessage !== ""
+            Layout.fillWidth: true
+            implicitHeight: bannerRow.implicitHeight + Theme.spaceMd * 2
+            radius: Theme.radiusSm
+            border.width: 1
+            color: {
+                switch (Controller.dataMessageKind) {
+                case "success": return "#ECFDF5"
+                case "warning": return "#FFFBEB"
+                case "error": return "#FEF2F2"
+                default: return Theme.surface
+                }
+            }
+            border.color: {
+                switch (Controller.dataMessageKind) {
+                case "success": return Theme.success
+                case "warning": return "#F59E0B"
+                case "error": return Theme.danger
+                default: return Theme.border
+                }
+            }
+
+            readonly property color textColor: {
+                switch (Controller.dataMessageKind) {
+                case "success": return Theme.success
+                case "warning": return "#B45309"
+                case "error": return Theme.danger
+                default: return Theme.text
+                }
+            }
+
+            RowLayout {
+                id: bannerRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: Theme.spaceMd
+                spacing: Theme.spaceSm
+
+                Text {
+                    Layout.fillWidth: true
+                    text: Controller.dataMessage
+                    color: dataBanner.textColor
+                    font.pixelSize: Theme.fontSizeSmall
+                    wrapMode: Text.Wrap
+                }
+
+                AppButton {
+                    compact: true
+                    text: "×"
+                    Layout.preferredWidth: 28
+                    onClicked: Controller.clearDataMessage()
+                }
+            }
         }
 
         Card {

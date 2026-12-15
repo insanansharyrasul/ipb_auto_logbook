@@ -1,23 +1,130 @@
 """Core logbook automation logic for IPB Student Portal."""
 
 import csv
+import io
 import json
 import sys
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
 from playwright.sync_api import sync_playwright
 
 CSV_COLUMNS = ["tanggal", "mulai", "selesai", "keterangan", "file", "tipe", "lokasi", "berita"]
+_DATA_FIELDS = ("tanggal", "mulai", "selesai", "keterangan", "file", "lokasi")
 TIPE_OPTIONS = ("offline", "online", "hybrid")  # portal labels are the capitalized form
 BERITA_OPTIONS = {
     "kegiatan": "Berita Acara Kegiatan",
     "ujian": "Berita Acara Ujian",
     "bimbingan": "Berita Acara Pembimbingan (Konsultasi/Mentoring/Coaching)",
 }
+
+
+@dataclass
+class CsvLoadResult:
+    """Result of loading a logbook CSV file."""
+
+    rows: list[dict[str, str]]
+    warnings: list[str] = field(default_factory=list)
+    delimiter: str = ","
+    encoding: str = "utf-8-sig"
+
+
+def is_blank_row(row: dict[str, str]) -> bool:
+    """Return True when every non-dropdown field in a row is empty."""
+    return all(not str(row.get(col) or "").strip() for col in _DATA_FIELDS)
+
+
+def _detect_delimiter(content: str) -> str:
+    """Detect CSV delimiter (comma, semicolon, or tab) silently."""
+    lines = [line for line in content.splitlines() if line.strip()]
+    if not lines:
+        return ","
+    sample = "\n".join(lines[:10])
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+        if dialect.delimiter in (",", ";", "\t"):
+            return dialect.delimiter
+    except csv.Error:
+        pass
+    header = lines[0]
+    counts = {sep: header.count(sep) for sep in (",", ";", "\t")}
+    best = max(counts, key=lambda sep: counts[sep])
+    return best if counts[best] > 0 else ","
+
+
+def read_csv_rows(path: str) -> CsvLoadResult:
+    """Read and normalize logbook rows from CSV, handling common Excel/human errors."""
+    abs_path = Path(resolve_to_absolute_path(path))
+    encoding = "utf-8-sig"
+    try:
+        content = abs_path.read_text(encoding=encoding)
+    except UnicodeDecodeError:
+        encoding = "cp1252"
+        content = abs_path.read_text(encoding=encoding)
+
+    delimiter = _detect_delimiter(content)
+    reader = csv.DictReader(io.StringIO(content, newline=""), delimiter=delimiter)
+    if reader.fieldnames is None:
+        return CsvLoadResult(
+            rows=[],
+            warnings=["File CSV kosong atau tidak memiliki header."],
+            delimiter=delimiter,
+            encoding=encoding,
+        )
+
+    reader.fieldnames = [(h or "").strip().lower() for h in reader.fieldnames]
+    warnings: list[str] = []
+    missing = [col for col in CSV_COLUMNS if col not in reader.fieldnames]
+    if missing:
+        warnings.append(
+            f"Kolom wajib tidak ditemukan di header CSV: {', '.join(missing)}."
+        )
+
+    rows: list[dict[str, str]] = []
+    for raw in reader:
+        if all(
+            not (v if isinstance(v, str) else "".join(v or [])).strip()
+            for v in raw.values()
+        ):
+            continue
+
+        row = {col: str(raw.get(col) or "").strip() for col in CSV_COLUMNS}
+        row_num = len(rows) + 1
+
+        raw_tipe = row["tipe"]
+        clean_tipe = clean_string(raw_tipe)
+        if clean_tipe in TIPE_OPTIONS:
+            row["tipe"] = clean_tipe
+        elif raw_tipe:
+            warnings.append(
+                f"Baris {row_num}: nilai tipe '{raw_tipe}' tidak dikenal "
+                f"(harus: {', '.join(TIPE_OPTIONS)})."
+            )
+
+        raw_berita = row["berita"]
+        clean_berita = clean_string(raw_berita)
+        if clean_berita in BERITA_OPTIONS:
+            row["berita"] = clean_berita
+        elif raw_berita:
+            warnings.append(
+                f"Baris {row_num}: nilai berita '{raw_berita}' tidak dikenal "
+                f"(harus: {', '.join(BERITA_OPTIONS)})."
+            )
+
+        rows.append(row)
+
+    if not rows:
+        warnings.append("File CSV tidak berisi baris data logbook.")
+
+    return CsvLoadResult(
+        rows=rows,
+        warnings=warnings,
+        delimiter=delimiter,
+        encoding=encoding,
+    )
 
 
 def _base_dir() -> Path:
@@ -34,6 +141,21 @@ def _base_dir() -> Path:
 def resolve_to_absolute_path(file_path: str) -> str:
     """Resolve a path relative to the user-data dir to an absolute path."""
     return str((_base_dir() / file_path).resolve())
+
+
+def resolve_attachment_path(file_path: str) -> Optional[Path]:
+    """Resolve an attachment path, falling back to files/ for bare relative names."""
+    cleaned = file_path.strip()
+    if not cleaned:
+        return None
+    candidate = Path(cleaned)
+    if candidate.is_absolute():
+        return candidate if candidate.is_file() else None
+    for base in (_base_dir(), _base_dir() / "files"):
+        resolved = (base / candidate).resolve()
+        if resolved.is_file():
+            return resolved
+    return None
 
 
 def clean_string(string: str) -> str:
@@ -95,16 +217,19 @@ class LogbookAutomator:
         self._stop_flag.clear()
 
         try:
-            with open(
-                resolve_to_absolute_path(self.config.csv_path),
-                newline="",
-                encoding="utf-8",
-            ) as f:
-                rows = [{c: r.get(c) or "" for c in CSV_COLUMNS} for r in csv.DictReader(f)]
+            result = read_csv_rows(self.config.csv_path)
         except Exception as e:
-            self._log_cb(f"❌ Failed to read CSV: {e}")
+            self._log_cb(f"❌ Gagal membaca CSV: {e}")
             return False
+
+        for warning in result.warnings:
+            self._log_cb(f"⚠ {warning}")
+
+        rows = result.rows
         total = len(rows)
+        if total == 0:
+            self._log_cb("⚠ Tidak ada entri logbook untuk diproses.")
+            return False
 
         # Leaving the sync_playwright() block closes the browser on every exit path.
         try:
@@ -247,11 +372,13 @@ class LogbookAutomator:
             page.get_by_placeholder("Topik").fill(row["keterangan"])
 
             # File
-            file_path = resolve_to_absolute_path(row["file"])
-            if not Path(file_path).exists():
-                self._log_cb(f"File not found: {file_path}")
+            resolved_file = resolve_attachment_path(row["file"])
+            if resolved_file is None:
+                self._log_cb(
+                    f"File tidak ditemukan: {resolve_to_absolute_path(row['file'])}"
+                )
                 return False
-            page.locator("#File").set_input_files(file_path)
+            page.locator("#File").set_input_files(str(resolved_file))
 
             return True
 
@@ -288,4 +415,57 @@ if __name__ == "__main__":
         == Path(__file__).parent.parent
     )
 
-    print("self-check OK: config round-trip preserved (password excluded)")
+    # Attachment fallback resolves bare filenames under files/ as well as files/...
+    expected_example = (Path(__file__).parent.parent / "files" / "example_file.txt").resolve()
+    assert resolve_attachment_path("files/example_file.txt") == expected_example
+    assert resolve_attachment_path("example_file.txt") == expected_example
+    assert resolve_attachment_path("") is None
+    assert resolve_attachment_path("definitely_missing_12345.jpg") is None
+
+    # Robust CSV parsing checks: BOM, semicolon delimiter, header casing/spaces,
+    # dropdown normalization, invalid dropdown warning, blank rows, and cp1252.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+
+        bom_semi = tmp_dir / "bom_semi.csv"
+        bom_semi.write_text(
+            " Tanggal ; Mulai ; Selesai ; Keterangan ; File ; TIPE ; Lokasi ; BERITA \n"
+            "01/09/2026;09:00;17:00;Rapat tim;files/1.jpg; Online ;Jakarta; Kegiatan \n"
+            ";;;;;;;\n"
+            "02/09/2026;09:00;17:00;Kerja;files/2.jpg;wfh;Jakarta;ujian\n",
+            encoding="utf-8-sig",
+        )
+        res = read_csv_rows(str(bom_semi))
+        assert res.delimiter == ";"
+        assert len(res.rows) == 2
+        assert res.rows[0]["tanggal"] == "01/09/2026"
+        assert res.rows[0]["tipe"] == "online"
+        assert res.rows[0]["berita"] == "kegiatan"
+        assert res.rows[1]["tipe"] == "wfh"
+        assert len(res.warnings) == 1 and "Baris 2" in res.warnings[0]
+
+        missing_col = tmp_dir / "missing_col.csv"
+        missing_col.write_text(
+            "tanggal,mulai,selesai,keterangan,file,tipe,lokasi\n"
+            "01/09/2026,09:00,17:00,Rapat,files/1.jpg,offline,Jakarta\n",
+            encoding="utf-8",
+        )
+        res_missing = read_csv_rows(str(missing_col))
+        assert any("berita" in w for w in res_missing.warnings)
+
+        cp1252_csv = tmp_dir / "cp1252.csv"
+        cp1252_csv.write_bytes(
+            (
+                "tanggal,mulai,selesai,keterangan,file,tipe,lokasi,berita\n"
+                "01/09/2026,09:00,17:00,Diskusi \u201cawal\u201d,files/1.jpg,offline,Jakarta,kegiatan\n"
+            ).encode("cp1252")
+        )
+        res_cp = read_csv_rows(str(cp1252_csv))
+        assert res_cp.encoding == "cp1252"
+        assert res_cp.warnings == []
+        assert "awal" in res_cp.rows[0]["keterangan"]
+
+        assert is_blank_row({"tanggal": "", "tipe": "offline", "berita": "kegiatan"})
+        assert not is_blank_row({"tanggal": "01/09/2026", "tipe": "offline"})
+
+    print("self-check OK: config round-trip & robust CSV parsing verified")
