@@ -92,7 +92,7 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: Theme.spaceSm
-                    text: "⚠ Ada perubahan di Logbook Data yang belum disimpan. Simpan CSV terlebih dahulu, atau otomasi akan memakai file terakhir di disk."
+                    text: "⚠ Ada perubahan di Logbook Data yang belum disimpan. Simpan CSV terlebih dahulu, atau perubahan terbaru tidak masuk ke logbook."
                     color: "#B45309"
                     font.pixelSize: Theme.fontSizeSmall
                     wrapMode: Text.Wrap

@@ -200,6 +200,7 @@ class LogbookAutomator:
     PORTAL_LOGIN = "https://studentportal.ipb.ac.id/Account/Login"
     PORTAL_HOME = "https://studentportal.ipb.ac.id/"
     PORTAL_AKTIVITAS = "https://studentportal.ipb.ac.id/Kegiatan/AktivitasKampusMerdeka"
+    TAMBAH_SELECTOR = 'a[onclick*="/LogAktivitasKampusMerdeka/Tambah"]'
 
     def __init__(
         self,
@@ -256,7 +257,7 @@ class LogbookAutomator:
                     # Click "Tambah" for next entry
                     if i < total - 1:
                         try:
-                            page.get_by_text("Tambah").first.click()
+                            page.locator(self.TAMBAH_SELECTOR).first.click()
                         except Exception:
                             self._log_cb("⚠ Could not click 'Tambah' for next entry")
 
@@ -318,7 +319,7 @@ class LogbookAutomator:
             page.goto(self.PORTAL_AKTIVITAS)
             row_matcher = f"{self.config.row_number} {self.config.semester}"
             page.get_by_role("row", name=row_matcher).get_by_role("link").nth(2).click()
-            page.get_by_text("Tambah").click()
+            page.locator(self.TAMBAH_SELECTOR).first.click()
             self._log_cb("Form opened")
             return True
         except Exception as e:
