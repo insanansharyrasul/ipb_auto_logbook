@@ -5,7 +5,6 @@ import io
 import json
 import sys
 import threading
-import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
@@ -212,6 +211,7 @@ class LogbookAutomator:
         self._progress_cb = progress_callback or (lambda *_: None)
         self._log_cb = log_callback or (lambda _: None)
         self._stop_flag = threading.Event()
+        self._logbook_url = ""
 
     def run(self) -> bool:
         """Execute the automation. Returns True on success, False on failure/stop."""
@@ -247,19 +247,15 @@ class LogbookAutomator:
                     self._progress_cb(i, total, f"Filling entry {i + 1}/{total}...")
                     self._log_cb(f"Entry {i + 1}/{total}: {row['keterangan']}")
 
-                    if not self._fill_entry(page, row):
+                    saved = self._fill_entry(page, row) and self._save_entry(page)
+                    if not saved:
                         self._log_cb(f"Skipped entry {i + 1} due to error")
-                        continue
 
-                    page.get_by_role("button", name="Simpan").click()
-                    time.sleep(1)
-
-                    # Click "Tambah" for next entry
-                    if i < total - 1:
-                        try:
-                            page.locator(self.TAMBAH_SELECTOR).first.click()
-                        except Exception:
-                            self._log_cb("⚠ Could not click 'Tambah' for next entry")
+                    # Always reopen a clean form; a failed entry leaves stale values
+                    # that make the next entry fail too.
+                    if i < total - 1 and not self._open_form(page):
+                        self._log_cb("❌ Could not reopen the form; stopping.")
+                        return False
 
                 self._progress_cb(total, total, "Done!")
                 self._log_cb("All entries submitted.")
@@ -319,11 +315,36 @@ class LogbookAutomator:
             page.goto(self.PORTAL_AKTIVITAS)
             row_matcher = f"{self.config.row_number} {self.config.semester}"
             page.get_by_role("row", name=row_matcher).get_by_role("link").nth(2).click()
-            page.locator(self.TAMBAH_SELECTOR).first.click()
+            self._logbook_url = page.url
+            if not self._open_form(page):
+                return False
             self._log_cb("Form opened")
             return True
         except Exception as e:
             self._log_cb(f"❌ Navigation failed: {e}")
+            return False
+
+    def _open_form(self, page) -> bool:
+        """Reload the logbook list and open a fresh Tambah form."""
+        try:
+            page.goto(self._logbook_url)
+            page.locator(self.TAMBAH_SELECTOR).first.click()
+            page.get_by_placeholder("Tanggal").wait_for(state="visible", timeout=15000)
+            return True
+        except Exception as e:
+            self._log_cb(f"❌ Could not open the form: {e}")
+            return False
+
+    def _save_entry(self, page) -> bool:
+        """Submit the form and wait until it closes before moving on."""
+        try:
+            page.get_by_role("button", name="Simpan").click()
+            page.get_by_role("button", name="Simpan").wait_for(
+                state="hidden", timeout=60000
+            )
+            return True
+        except Exception as e:
+            self._log_cb(f"❌ Save failed: {e}")
             return False
 
     def _fill_entry(self, page, row: dict[str, str]) -> bool:
@@ -349,11 +370,11 @@ class LogbookAutomator:
             page.get_by_placeholder("Tanggal").press("Escape")
 
             # Berita Acara
-            page.get_by_role("textbox", name="-- Pilih --").click()
             berita = BERITA_OPTIONS.get(clean_string(row["berita"]))
             if not berita:
                 self._log_cb(f"Unknown berita type: {row['berita']}")
                 return False
+            page.get_by_role("textbox", name="-- Pilih --").click()
             page.get_by_role("option", name=berita).click()
 
             # Dosen Penggerak
