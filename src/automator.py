@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 CSV_COLUMNS = ["tanggal", "mulai", "selesai", "keterangan", "file", "tipe", "lokasi", "berita"]
 _DATA_FIELDS = ("tanggal", "mulai", "selesai", "keterangan", "file", "lokasi")
@@ -91,6 +91,8 @@ def read_csv_rows(path: str) -> CsvLoadResult:
             continue
 
         row = {col: str(raw.get(col) or "").strip() for col in CSV_COLUMNS}
+        if row["file"].startswith('"') and row["file"].endswith('"'):
+            row["file"] = row["file"][1:-1].strip()
         row_num = len(rows) + 1
 
         raw_tipe = row["tipe"]
@@ -247,9 +249,11 @@ class LogbookAutomator:
                     self._progress_cb(i, total, f"Filling entry {i + 1}/{total}...")
                     self._log_cb(f"Entry {i + 1}/{total}: {row['keterangan']}")
 
-                    saved = self._fill_entry(page, row) and self._save_entry(page)
-                    if not saved:
+                    if not self._fill_entry(page, row):
                         self._log_cb(f"Skipped entry {i + 1} due to error")
+                    elif not self._save_entry(page):
+                        self._log_cb(f"Periksa entri {i + 1} di portal sebelum menjalankan ulang.")
+                        return False
 
                     # Always reopen a clean form; a failed entry leaves stale values
                     # that make the next entry fail too.
@@ -327,7 +331,16 @@ class LogbookAutomator:
     def _open_form(self, page) -> bool:
         """Reload the logbook list and open a fresh Tambah form."""
         try:
-            page.goto(self._logbook_url)
+            for attempt in range(4):
+                try:
+                    page.goto(self._logbook_url)
+                    break
+                except PlaywrightError as exc:
+                    if "net::ERR_ABORTED" not in str(exc) or attempt == 3:
+                        raise
+                    self._log_cb(f"Navigasi dibatalkan, mencoba kembali ({attempt + 1}/3).")
+                    if self._stop_flag.wait(attempt + 1):
+                        return False
             page.locator(self.TAMBAH_SELECTOR).first.click()
             page.get_by_placeholder("Tanggal").wait_for(state="visible", timeout=15000)
             return True
@@ -336,12 +349,25 @@ class LogbookAutomator:
             return False
 
     def _save_entry(self, page) -> bool:
-        """Submit the form and wait until it closes before moving on."""
+        """Submit once and wait for the portal response and form closure."""
         try:
-            page.get_by_role("button", name="Simpan").click()
-            page.get_by_role("button", name="Simpan").wait_for(
-                state="hidden", timeout=60000
-            )
+            save = page.get_by_role("button", name="Simpan")
+            logbook = self.PORTAL_HOME + "Kegiatan/LogAktivitasKampusMerdeka/"
+            with page.expect_request_finished(
+                lambda request: request.method == "POST" and request.url.startswith(logbook),
+                timeout=60000,
+            ) as submission:
+                save.click()
+            response = submission.value.response()
+            if response is None:
+                self._log_cb("❌ Tidak ada respons penyimpanan dari portal.")
+                return False
+            if response.status >= 400:
+                self._log_cb(f"❌ Simpan gagal (HTTP {response.status}).")
+                return False
+            save.wait_for(state="hidden", timeout=60000)
+            page.wait_for_load_state("load", timeout=60000)
+            page.locator(self.TAMBAH_SELECTOR).first.wait_for(state="visible", timeout=15000)
             return True
         except Exception as e:
             self._log_cb(f"❌ Save failed: {e}")
@@ -452,7 +478,7 @@ if __name__ == "__main__":
         bom_semi = tmp_dir / "bom_semi.csv"
         bom_semi.write_text(
             " Tanggal ; Mulai ; Selesai ; Keterangan ; File ; TIPE ; Lokasi ; BERITA \n"
-            "01/09/2026;09:00;17:00;Rapat tim;files/1.jpg; Online ;Jakarta; Kegiatan \n"
+            '01/09/2026;09:00;17:00;Rapat tim;"""files/1.jpg"""; Online ;Jakarta; Kegiatan \n'
             ";;;;;;;\n"
             "02/09/2026;09:00;17:00;Kerja;files/2.jpg;wfh;Jakarta;ujian\n",
             encoding="utf-8-sig",
@@ -461,6 +487,7 @@ if __name__ == "__main__":
         assert res.delimiter == ";"
         assert len(res.rows) == 2
         assert res.rows[0]["tanggal"] == "01/09/2026"
+        assert res.rows[0]["file"] == "files/1.jpg"
         assert res.rows[0]["tipe"] == "online"
         assert res.rows[0]["berita"] == "kegiatan"
         assert res.rows[1]["tipe"] == "wfh"
