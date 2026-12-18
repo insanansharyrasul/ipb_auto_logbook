@@ -7,7 +7,7 @@ import sys
 import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Literal, Optional
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
@@ -21,6 +21,9 @@ BERITA_OPTIONS = {
 }
 
 
+EntryStatus = Literal["succeeded", "fill_failed", "save_failed", "unprocessed"]
+
+
 @dataclass
 class CsvLoadResult:
     """Result of loading a logbook CSV file."""
@@ -31,9 +34,49 @@ class CsvLoadResult:
     encoding: str = "utf-8-sig"
 
 
+@dataclass
+class EntryOutcome:
+    """Result of attempting (or skipping) a single logbook row."""
+
+    row_index: int  # 0-based index in the source CSV
+    row: dict[str, str]
+    status: EntryStatus
+    error: str = ""
+
+
+@dataclass
+class RunSummary:
+    """Aggregated result of a LogbookAutomator.run() invocation."""
+
+    outcomes: list[EntryOutcome] = field(default_factory=list)
+    aborted: bool = False
+    abort_reason: str = ""
+    started_entries: bool = False
+
+    @property
+    def failed_outcomes(self) -> list[EntryOutcome]:
+        """Return all outcomes that did not succeed."""
+        return [o for o in self.outcomes if o.status != "succeeded"]
+
+    @property
+    def succeeded_count(self) -> int:
+        """Count of entries confirmed saved on the portal."""
+        return sum(1 for o in self.outcomes if o.status == "succeeded")
+
+    @property
+    def all_succeeded(self) -> bool:
+        """True only when at least one entry ran, none aborted, and all succeeded."""
+        return (
+            self.started_entries
+            and not self.aborted
+            and len(self.outcomes) > 0
+            and not self.failed_outcomes
+        )
+
+
 def is_blank_row(row: dict[str, str]) -> bool:
     """Return True when every non-dropdown field in a row is empty."""
-    return all(not str(row.get(col) or "").strip() for col in _DATA_FIELDS)
+    return all(not (row.get(col) or "").strip() for col in _DATA_FIELDS)
 
 
 def _detect_delimiter(content: str) -> str:
@@ -208,67 +251,160 @@ class LogbookAutomator:
         config: LogbookConfig,
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         log_callback: Optional[Callable[[str], None]] = None,
+        entry_callback: Optional[Callable[[EntryOutcome], None]] = None,
+        entries: Optional[list[tuple[int, dict[str, str]]]] = None,
     ):
         self.config = config
         self._progress_cb = progress_callback or (lambda *_: None)
         self._log_cb = log_callback or (lambda _: None)
+        self._entry_cb = entry_callback or (lambda _: None)
+        self._entries = (
+            [(idx, dict(row)) for idx, row in entries] if entries is not None else None
+        )
         self._stop_flag = threading.Event()
         self._logbook_url = ""
+        self.last_summary = RunSummary()
+
+    def _record_outcome(
+        self,
+        row_index: int,
+        row: dict[str, str],
+        status: EntryStatus,
+        error: str = "",
+    ) -> EntryOutcome:
+        outcome = EntryOutcome(
+            row_index=row_index,
+            row=dict(row),
+            status=status,
+            error=error,
+        )
+        self.last_summary.outcomes.append(outcome)
+        self._entry_cb(outcome)
+        return outcome
+
+    def _mark_remaining_unprocessed(
+        self,
+        remaining: list[tuple[int, dict[str, str]]],
+        reason: str,
+    ) -> None:
+        self.last_summary.aborted = True
+        self.last_summary.abort_reason = reason
+        for orig_idx, row in remaining:
+            self._record_outcome(orig_idx, row, "unprocessed", reason)
 
     def run(self) -> bool:
-        """Execute the automation. Returns True on success, False on failure/stop."""
+        """Execute the automation. Returns True only if all entries succeeded."""
         self._stop_flag.clear()
+        self.last_summary = RunSummary()
 
-        try:
-            result = read_csv_rows(self.config.csv_path)
-        except Exception as e:
-            self._log_cb(f"❌ Gagal membaca CSV: {e}")
-            return False
+        if self._entries is None:
+            try:
+                result = read_csv_rows(self.config.csv_path)
+            except Exception as e:
+                msg = f"Gagal membaca CSV: {e}"
+                self._log_cb(f"❌ {msg}")
+                self.last_summary.aborted = True
+                self.last_summary.abort_reason = msg
+                return False
 
-        for warning in result.warnings:
-            self._log_cb(f"⚠ {warning}")
+            for warning in result.warnings:
+                self._log_cb(f"⚠ {warning}")
 
-        rows = result.rows
-        total = len(rows)
+            indexed_rows = list(enumerate(result.rows))
+        else:
+            indexed_rows = [(idx, dict(row)) for idx, row in self._entries]
+
+        total = len(indexed_rows)
         if total == 0:
-            self._log_cb("⚠ Tidak ada entri logbook untuk diproses.")
+            msg = "Tidak ada baris logbook untuk diproses."
+            self._log_cb(f"⚠ {msg}")
+            self.last_summary.aborted = True
+            self.last_summary.abort_reason = msg
             return False
 
         # Leaving the sync_playwright() block closes the browser on every exit path.
+        current_pos = 0
         try:
             with sync_playwright() as p:
                 page = self._launch_browser(p).new_page()
                 if not (self._login(page) and self._navigate_to_form(page)):
+                    self.last_summary.aborted = True
+                    self.last_summary.abort_reason = "Login atau navigasi ke form gagal."
                     return False
 
-                for i, row in enumerate(rows):
+                self.last_summary.started_entries = True
+
+                for pos, (orig_idx, row) in enumerate(indexed_rows):
+                    current_pos = pos
                     if self._stop_flag.is_set():
                         self._log_cb("Stopped by user.")
+                        self._mark_remaining_unprocessed(
+                            indexed_rows[pos:],
+                            "Dihentikan oleh pengguna",
+                        )
                         return False
 
-                    self._progress_cb(i, total, f"Filling entry {i + 1}/{total}...")
-                    self._log_cb(f"Entry {i + 1}/{total}: {row['keterangan']}")
+                    suffix = f" (row #{orig_idx + 1})" if self._entries is not None else ""
+                    self._progress_cb(
+                        pos, total, f"Filling entry {pos + 1}/{total}{suffix}..."
+                    )
+                    self._log_cb(
+                        f"Entry {pos + 1}/{total}{suffix}: {row['keterangan']}"
+                    )
 
-                    if not self._fill_entry(page, row):
-                        self._log_cb(f"Skipped entry {i + 1} due to error")
-                    elif not self._save_entry(page):
-                        self._log_cb(f"Periksa entri {i + 1} di portal sebelum menjalankan ulang.")
-                        return False
+                    fill_ok, fill_err = self._fill_entry(page, row)
+                    if not fill_ok:
+                        self._log_cb(f"Skipped entry {pos + 1} due to error")
+                        self._record_outcome(orig_idx, row, "fill_failed", fill_err)
+                    else:
+                        save_ok, save_err = self._save_entry(page)
+                        if not save_ok:
+                            self._log_cb(
+                                f"Periksa baris {orig_idx + 1} di portal sebelum menjalankan ulang."
+                            )
+                            self._record_outcome(orig_idx, row, "save_failed", save_err)
+                            self._mark_remaining_unprocessed(
+                                indexed_rows[pos + 1 :],
+                                f"Tidak diproses setelah baris #{orig_idx + 1} gagal disimpan",
+                            )
+                            return False
+                        self._record_outcome(orig_idx, row, "succeeded")
 
                     # Always reopen a clean form; a failed entry leaves stale values
                     # that make the next entry fail too.
-                    if i < total - 1 and not self._open_form(page):
+                    if pos < total - 1 and not self._open_form(page):
                         self._log_cb("❌ Could not reopen the form; stopping.")
+                        self._mark_remaining_unprocessed(
+                            indexed_rows[pos + 1 :],
+                            "Form tidak dapat dibuka kembali",
+                        )
                         return False
 
                 self._progress_cb(total, total, "Done!")
-                self._log_cb("All entries submitted.")
+                if self.last_summary.all_succeeded:
+                    self._log_cb("All entries submitted.")
+                else:
+                    failed_count = len(self.last_summary.failed_outcomes)
+                    self._log_cb(
+                        f"⚠ Selesai dengan {self.last_summary.succeeded_count} berhasil, "
+                        f"{failed_count} gagal."
+                    )
 
         except Exception as e:
-            self._log_cb(f"❌ Unexpected error: {e}")
+            msg = f"Unexpected error: {e}"
+            self._log_cb(f"❌ {msg}")
+            if self.last_summary.started_entries:
+                recorded = {o.row_index for o in self.last_summary.outcomes}
+                remaining = [
+                    pair for pair in indexed_rows[current_pos:] if pair[0] not in recorded
+                ]
+                self._mark_remaining_unprocessed(remaining, msg)
+            else:
+                self.last_summary.aborted = True
+                self.last_summary.abort_reason = msg
             return False
 
-        return True
+        return self.last_summary.all_succeeded
 
     def stop(self) -> None:
         """Request graceful stop at the next entry boundary."""
@@ -348,7 +484,7 @@ class LogbookAutomator:
             self._log_cb(f"❌ Could not open the form: {e}")
             return False
 
-    def _save_entry(self, page) -> bool:
+    def _save_entry(self, page) -> tuple[bool, str]:
         """Submit once and wait for the portal response and form closure."""
         try:
             save = page.get_by_role("button", name="Simpan")
@@ -360,20 +496,23 @@ class LogbookAutomator:
                 save.click()
             response = submission.value.response()
             if response is None:
-                self._log_cb("❌ Tidak ada respons penyimpanan dari portal.")
-                return False
+                msg = "Tidak ada respons penyimpanan dari portal."
+                self._log_cb(f"❌ {msg}")
+                return False, msg
             if response.status >= 400:
-                self._log_cb(f"❌ Simpan gagal (HTTP {response.status}).")
-                return False
+                msg = "Portal gagal memproses penyimpanan data."
+                self._log_cb(f"❌ {msg}")
+                return False, msg
             save.wait_for(state="hidden", timeout=60000)
             page.wait_for_load_state("load", timeout=60000)
             page.locator(self.TAMBAH_SELECTOR).first.wait_for(state="visible", timeout=15000)
-            return True
+            return True, ""
         except Exception as e:
-            self._log_cb(f"❌ Save failed: {e}")
-            return False
+            msg = "Gagal menerima konfirmasi simpan dari portal."
+            self._log_cb(f"❌ {msg}")
+            return False, msg
 
-    def _fill_entry(self, page, row: dict[str, str]) -> bool:
+    def _fill_entry(self, page, row: dict[str, str]) -> tuple[bool, str]:
         """Fill one form entry from a CSV row (keys: CSV_COLUMNS)."""
         try:
             # Tanggal
@@ -399,7 +538,7 @@ class LogbookAutomator:
             berita = BERITA_OPTIONS.get(clean_string(row["berita"]))
             if not berita:
                 self._log_cb(f"Unknown berita type: {row['berita']}")
-                return False
+                return False, f"Jenis berita tidak dikenal: '{row['berita']}'"
             page.get_by_role("textbox", name="-- Pilih --").click()
             page.get_by_role("option", name=berita).click()
 
@@ -410,7 +549,7 @@ class LogbookAutomator:
             tipe = clean_string(row["tipe"])
             if tipe not in TIPE_OPTIONS:
                 self._log_cb(f"Unknown tipe: {row['tipe']}")
-                return False
+                return False, f"Tipe tidak dikenal: '{row['tipe']}'"
             page.get_by_label(tipe.capitalize()).check()
 
             # Lokasi
@@ -422,17 +561,17 @@ class LogbookAutomator:
             # File
             resolved_file = resolve_attachment_path(row["file"])
             if resolved_file is None:
-                self._log_cb(
-                    f"File tidak ditemukan: {resolve_to_absolute_path(row['file'])}"
-                )
-                return False
+                msg = f"File tidak ditemukan: {resolve_to_absolute_path(row['file'])}"
+                self._log_cb(msg)
+                return False, msg
             page.locator("#File").set_input_files(str(resolved_file))
 
-            return True
+            return True, ""
 
         except Exception as e:
+            msg = f"Error mengisi form: {e}"
             self._log_cb(f"❌ Error filling entry: {e}")
-            return False
+            return False, msg
 
 
 if __name__ == "__main__":
@@ -517,4 +656,146 @@ if __name__ == "__main__":
         assert is_blank_row({"tanggal": "", "tipe": "offline", "berita": "kegiatan"})
         assert not is_blank_row({"tanggal": "01/09/2026", "tipe": "offline"})
 
-    print("self-check OK: config round-trip & robust CSV parsing verified")
+    # Per-entry outcome tracking & retry subset checks (no real browser needed).
+    class _FakeBrowser:
+        def new_page(self):
+            return object()
+
+    class _FakePlaywrightCtx:
+        def __enter__(self):
+            return object()
+
+        def __exit__(self, *args):
+            return False
+
+    class _FakeAutomator(LogbookAutomator):
+        def __init__(self, *args, login_ok=True, fill_results=None, save_results=None, stop_on=None, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._login_ok = login_ok
+            self._fill_results = list(fill_results or [])
+            self._save_results = list(save_results or [])
+            self._stop_on = stop_on
+            self._call_idx = 0
+            self.attempted_rows: list[str] = []
+
+        def _launch_browser(self, p):
+            return _FakeBrowser()
+
+        def _login(self, page) -> bool:
+            return self._login_ok
+
+        def _navigate_to_form(self, page) -> bool:
+            return True
+
+        def _open_form(self, page) -> bool:
+            return True
+
+        def _fill_entry(self, page, row):
+            self.attempted_rows.append(row["keterangan"])
+            res = self._fill_results.pop(0)
+            if self._stop_on is not None and self._call_idx == self._stop_on:
+                self._stop_flag.set()
+            self._call_idx += 1
+            return res
+
+        def _save_entry(self, page):
+            return self._save_results.pop(0)
+
+    sample_rows = [
+        {
+            "tanggal": f"0{i}/09/2026",
+            "mulai": "09:00",
+            "selesai": "17:00",
+            "keterangan": f"Task {i}",
+            "file": "files/1.jpg",
+            "tipe": "offline",
+            "lokasi": "Bogor",
+            "berita": "kegiatan",
+        }
+        for i in range(1, 5)
+    ]
+
+    orig_sync_playwright = sync_playwright
+    sync_playwright = lambda: _FakePlaywrightCtx()  # type: ignore[assignment]
+    try:
+        with tempfile.TemporaryDirectory() as tmp2:
+            csv_file = Path(tmp2) / "test.csv"
+            with open(csv_file, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
+                writer.writeheader()
+                writer.writerows(sample_rows)
+
+            test_cfg = LogbookConfig(username="u", password="p", csv_path=str(csv_file))
+
+            # 1) _fill_entry failure records fill_failed, continues, and returns False.
+            seen_events: list[EntryOutcome] = []
+            a1 = _FakeAutomator(
+                test_cfg,
+                entry_callback=seen_events.append,
+                fill_results=[(True, ""), (False, "File tidak ditemukan"), (True, ""), (True, "")],
+                save_results=[(True, ""), (True, ""), (True, "")],
+            )
+            assert a1.run() is False
+            assert [o.status for o in a1.last_summary.outcomes] == [
+                "succeeded",
+                "fill_failed",
+                "succeeded",
+                "succeeded",
+            ]
+            assert a1.last_summary.outcomes[1].error == "File tidak ditemukan"
+            assert len(seen_events) == 4
+
+            # 2) _save_entry failure records save_failed + unprocessed for remaining rows.
+            a2 = _FakeAutomator(
+                test_cfg,
+                fill_results=[(True, ""), (True, "")],
+                save_results=[(True, ""), (False, "Portal gagal memproses penyimpanan data.")],
+            )
+            assert a2.run() is False
+            assert [o.status for o in a2.last_summary.outcomes] == [
+                "succeeded",
+                "save_failed",
+                "unprocessed",
+                "unprocessed",
+            ]
+            assert a2.last_summary.aborted is True
+
+            # 3) Stop mid-run marks remaining rows unprocessed.
+            a3 = _FakeAutomator(
+                test_cfg,
+                fill_results=[(True, ""), (True, "")],
+                save_results=[(True, ""), (True, "")],
+                stop_on=1,
+            )
+            assert a3.run() is False
+            assert [o.status for o in a3.last_summary.outcomes] == [
+                "succeeded",
+                "succeeded",
+                "unprocessed",
+                "unprocessed",
+            ]
+
+            # 4) Explicit subset entries preserve original row_index and all_succeeded -> True.
+            a4 = _FakeAutomator(
+                test_cfg,
+                entries=[(1, sample_rows[1]), (3, sample_rows[3])],
+                fill_results=[(True, ""), (True, "")],
+                save_results=[(True, ""), (True, "")],
+            )
+            assert a4.run() is True
+            assert a4.attempted_rows == ["Task 2", "Task 4"]
+            assert [o.row_index for o in a4.last_summary.outcomes] == [1, 3]
+
+            # 5) Login failure sets started_entries=False and leaves outcomes empty.
+            a5 = _FakeAutomator(
+                test_cfg,
+                entries=[(1, sample_rows[1])],
+                login_ok=False,
+            )
+            assert a5.run() is False
+            assert a5.last_summary.started_entries is False
+            assert a5.last_summary.outcomes == []
+    finally:
+        sync_playwright = orig_sync_playwright  # type: ignore[assignment]
+
+    print("self-check OK: config round-trip, CSV parsing & outcome tracking verified")

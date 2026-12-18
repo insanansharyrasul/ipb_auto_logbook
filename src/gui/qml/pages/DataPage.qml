@@ -72,16 +72,16 @@ Item {
             border.width: 1
             color: {
                 switch (Controller.dataMessageKind) {
-                case "success": return "#ECFDF5"
-                case "warning": return "#FFFBEB"
-                case "error": return "#FEF2F2"
+                case "success": return Theme.successBg
+                case "warning": return Theme.warningBg
+                case "error": return Theme.dangerBg
                 default: return Theme.surface
                 }
             }
             border.color: {
                 switch (Controller.dataMessageKind) {
                 case "success": return Theme.success
-                case "warning": return "#F59E0B"
+                case "warning": return Theme.warningBorder
                 case "error": return Theme.danger
                 default: return Theme.border
                 }
@@ -90,7 +90,7 @@ Item {
             readonly property color textColor: {
                 switch (Controller.dataMessageKind) {
                 case "success": return Theme.success
-                case "warning": return "#B45309"
+                case "warning": return Theme.warning
                 case "error": return Theme.danger
                 default: return Theme.text
                 }
@@ -185,12 +185,46 @@ Item {
                             required property string tipe
                             required property string lokasi
                             required property string berita
+                            required property string uploadStatus
+                            required property string uploadError
 
                             Layout.fillWidth: true
                             implicitHeight: 46
-                            color: rowHover.hovered ? Theme.surfaceHover : "transparent"
+                            color: {
+                                if (rowHover.hovered)
+                                    return Theme.surfaceHover
+                                switch (rowRoot.uploadStatus) {
+                                case "fill_failed": return Theme.dangerBg
+                                case "save_failed": return Theme.warningBg
+                                case "succeeded": return Theme.successBg
+                                default: return "transparent"
+                                }
+                            }
 
                             HoverHandler { id: rowHover }
+
+                            ToolTip.visible: rowHover.hovered && rowRoot.uploadError !== ""
+                            ToolTip.text: rowRoot.uploadError
+                            ToolTip.delay: 250
+
+                            Rectangle {
+                                visible: rowRoot.uploadStatus !== ""
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.topMargin: 4
+                                anchors.bottomMargin: 4
+                                width: 4
+                                radius: 2
+                                color: {
+                                    switch (rowRoot.uploadStatus) {
+                                    case "fill_failed": return Theme.danger
+                                    case "save_failed": return Theme.warningBorder
+                                    case "succeeded": return Theme.success
+                                    default: return Theme.muted
+                                    }
+                                }
+                            }
 
                             RowLayout {
                                 anchors.fill: parent

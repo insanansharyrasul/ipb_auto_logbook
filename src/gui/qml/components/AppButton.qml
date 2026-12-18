@@ -5,18 +5,21 @@ import "../Theme.js" as Theme
 Button {
     id: root
 
-    property string variant: "outline" // primary | outline | success | danger
+    property string variant: "outline" // primary | outline | ghost | success | danger
     property bool compact: false
 
-    implicitHeight: compact ? 32 : Theme.controlHeight
-    leftPadding: compact ? Theme.spaceSm : Theme.spaceLg
-    rightPadding: compact ? Theme.spaceSm : Theme.spaceLg
+    implicitHeight: compact ? 30 : Theme.controlHeight
+    leftPadding: compact ? Theme.spaceSm + 2 : Theme.spaceLg
+    rightPadding: compact ? Theme.spaceSm + 2 : Theme.spaceLg
     font.pixelSize: compact ? Theme.fontSizeSmall : Theme.fontSize
     font.weight: Font.DemiBold
+    opacity: enabled ? 1.0 : 0.45
 
     readonly property color foreground: {
         if (variant === "primary" || variant === "success" || variant === "danger")
             return Theme.surface
+        if (variant === "ghost")
+            return Theme.muted
         return Theme.textSoft
     }
     readonly property color fill: {
@@ -26,6 +29,8 @@ Button {
             return root.pressed ? Theme.successPressed : (root.hovered ? Theme.successHover : Theme.success)
         if (variant === "danger")
             return root.pressed ? Theme.dangerPressed : (root.hovered ? Theme.dangerHover : Theme.danger)
+        if (variant === "ghost")
+            return root.pressed ? Theme.border : (root.hovered ? Theme.surfaceHover : "transparent")
         return root.pressed ? Theme.border : (root.hovered ? Theme.surfaceHover : Theme.surface)
     }
 

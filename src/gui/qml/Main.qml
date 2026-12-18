@@ -111,7 +111,9 @@ ApplicationWindow {
 
         ConfigPage {}
         DataPage {}
-        RunPage {}
+        RunPage {
+            onRequestOpenDataTab: window.currentTab = 1
+        }
         AboutPage {}
     }
 }

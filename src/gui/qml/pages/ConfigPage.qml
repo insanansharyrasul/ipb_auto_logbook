@@ -8,6 +8,8 @@ import "../components"
 Item {
     id: page
 
+    readonly property var slowMoValues: [50, 100, 150, 200, 250, 300, 350, 400, 450, 500]
+
     ScrollView {
         id: scroll
         anchors.fill: parent
@@ -168,13 +170,12 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.spaceLg
                     FieldLabel { text: "Slow Mo (ms)" }
-                    AppSpinBox {
+                    AppComboBox {
                         Layout.fillWidth: true
-                        from: 50
-                        to: 500
-                        stepSize: 50
-                        value: Controller.slowMo
-                        onValueModified: Controller.slowMo = value
+                        indicatorLeft: true
+                        model: page.slowMoValues
+                        currentIndex: Math.max(0, page.slowMoValues.indexOf(Controller.slowMo))
+                        onActivated: Controller.slowMo = page.slowMoValues[currentIndex]
                     }
                 }
             }

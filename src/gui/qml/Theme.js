@@ -21,6 +21,11 @@ var successPressed = "#1B4D1E"
 var danger = "#C62828"
 var dangerHover = "#B71C1C"
 var dangerPressed = "#8E0E0E"
+var dangerBg = "#FEF2F2"
+var warning = "#B45309"
+var warningBorder = "#F59E0B"
+var warningBg = "#FFFBEB"
+var successBg = "#ECFDF5"
 var track = "#E4E4E7"
 
 // Spacing

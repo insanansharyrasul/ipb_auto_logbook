@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import csv
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
+from pathlib import Path
 
 from PyQt6.QtCore import (
     QAbstractListModel,
@@ -21,18 +22,35 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from src.automator import (
     BERITA_OPTIONS,
     CSV_COLUMNS,
+    EntryOutcome,
     LogbookAutomator,
     LogbookConfig,
+    RunSummary,
     TIPE_OPTIONS,
     clean_string,
     is_blank_row,
     read_csv_rows,
+    resolve_to_absolute_path,
 )
 
 _ROLE0 = int(Qt.ItemDataRole.UserRole)
+_ROW_STATUS_ROLE = _ROLE0 + len(CSV_COLUMNS)
+_ROW_ERROR_ROLE = _ROLE0 + len(CSV_COLUMNS) + 1
+_FAILED_ROW_INDEX_ROLE = _ROLE0 + len(CSV_COLUMNS)
+_FAILED_STATUS_ROLE = _ROLE0 + len(CSV_COLUMNS) + 1
+_FAILED_ERROR_ROLE = _ROLE0 + len(CSV_COLUMNS) + 2
+_FAILED_SELECTED_ROLE = _ROLE0 + len(CSV_COLUMNS) + 3
 _DEFAULTS = {"tipe": "offline", "berita": "kegiatan"}
 _CSV_FILTERS = ["CSV files (*.csv)", "All files (*)"]
 _JSON_FILTERS = ["JSON files (*.json)", "All files (*)"]
+
+
+def _norm_csv_path(path: str) -> str:
+    """Normalize a CSV path for consistent comparison across relative/absolute forms."""
+    cleaned = path.strip()
+    if not cleaned:
+        return ""
+    return str(Path(resolve_to_absolute_path(cleaned)).resolve()).lower()
 
 
 def _normalized(row: dict) -> dict[str, str]:
@@ -46,27 +64,39 @@ def _normalized(row: dict) -> dict[str, str]:
 
 
 class LogbookRowsModel(QAbstractListModel):
-    """Editable list of CSV rows, one role per column."""
+    """Editable list of CSV rows, one role per column plus read-only upload status."""
 
     countChanged = pyqtSignal()
     modified = pyqtSignal()
+    rowFieldEdited = pyqtSignal(int, str, str)
 
     def __init__(self) -> None:
         super().__init__()
         self._rows: list[dict[str, str]] = []
+        self._statuses: list[tuple[str, str]] = []
 
     # -- QAbstractListModel ------------------------------------------------
 
     def roleNames(self) -> dict[int, bytes]:  # noqa: N802 (Qt override)
-        return {_ROLE0 + i: name.encode() for i, name in enumerate(CSV_COLUMNS)}
+        roles = {_ROLE0 + i: name.encode() for i, name in enumerate(CSV_COLUMNS)}
+        roles[_ROW_STATUS_ROLE] = b"uploadStatus"
+        roles[_ROW_ERROR_ROLE] = b"uploadError"
+        return roles
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802
         return 0 if parent.isValid() else len(self._rows)
 
     def data(self, index: QModelIndex, role: int = 0):
+        if not index.isValid():
+            return None
+        row = index.row()
+        if role == _ROW_STATUS_ROLE:
+            return self._statuses[row][0]
+        if role == _ROW_ERROR_ROLE:
+            return self._statuses[row][1]
         col = role - _ROLE0
-        if index.isValid() and 0 <= col < len(CSV_COLUMNS):
-            return self._rows[index.row()][CSV_COLUMNS[col]]
+        if 0 <= col < len(CSV_COLUMNS):
+            return self._rows[row][CSV_COLUMNS[col]]
         return None
 
     # -- QML API -----------------------------------------------------------
@@ -85,11 +115,13 @@ class LogbookRowsModel(QAbstractListModel):
         index = self.index(row, 0)
         self.dataChanged.emit(index, index, [_ROLE0 + CSV_COLUMNS.index(column)])
         self.modified.emit()
+        self.rowFieldEdited.emit(row, column, value)
 
     @pyqtSlot()
     def addRow(self) -> None:  # noqa: N802
         self.beginInsertRows(QModelIndex(), len(self._rows), len(self._rows))
         self._rows.append(_normalized({}))
+        self._statuses.append(("", ""))
         self.endInsertRows()
         self.countChanged.emit()
         self.modified.emit()
@@ -101,6 +133,7 @@ class LogbookRowsModel(QAbstractListModel):
         last = len(self._rows) - 1
         self.beginRemoveRows(QModelIndex(), last, last)
         self._rows.pop()
+        self._statuses.pop()
         self.endRemoveRows()
         self.countChanged.emit()
         self.modified.emit()
@@ -110,6 +143,7 @@ class LogbookRowsModel(QAbstractListModel):
     def load(self, rows: list[dict[str, str]]) -> None:
         self.beginResetModel()
         self._rows = [_normalized(row) for row in rows]
+        self._statuses = [("", "") for _ in self._rows]
         self.endResetModel()
         self.countChanged.emit()
 
@@ -121,11 +155,259 @@ class LogbookRowsModel(QAbstractListModel):
         start = len(self._rows)
         self.beginInsertRows(QModelIndex(), start, start + missing - 1)
         self._rows.extend(_normalized({}) for _ in range(missing))
+        self._statuses.extend(("", "") for _ in range(missing))
         self.endInsertRows()
         self.countChanged.emit()
 
+    def set_row_status(self, row_index: int, status: str, error: str = "") -> None:
+        """Update the transient upload status for a row without dirtying CSV data."""
+        if not 0 <= row_index < len(self._statuses):
+            return
+        if self._statuses[row_index] == (status, error):
+            return
+        self._statuses[row_index] = (status, error)
+        index = self.index(row_index, 0)
+        self.dataChanged.emit(index, index, [_ROW_STATUS_ROLE, _ROW_ERROR_ROLE])
+
+    def clear_statuses(self) -> None:
+        """Clear transient upload statuses across all rows."""
+        if not self._statuses:
+            return
+        self._statuses = [("", "") for _ in self._statuses]
+        self.dataChanged.emit(
+            self.index(0, 0),
+            self.index(len(self._statuses) - 1, 0),
+            [_ROW_STATUS_ROLE, _ROW_ERROR_ROLE],
+        )
+
     def to_rows(self) -> list[dict[str, str]]:
-        return [dict(row) for row in self._rows]
+        return [{col: row.get(col, "") for col in CSV_COLUMNS} for row in self._rows]
+
+
+@dataclass
+class _FailedItem:
+    """In-memory snapshot of one failed or unprocessed logbook entry."""
+
+    row_index: int
+    row: dict[str, str]
+    status: str
+    error: str
+    selected: bool
+
+
+class FailedEntriesModel(QAbstractListModel):
+    """Selectable list of failed or unprocessed entries available for retry."""
+
+    countChanged = pyqtSignal()
+    selectionChanged = pyqtSignal()
+    summaryChanged = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._items: list[_FailedItem] = []
+
+    # -- QAbstractListModel ------------------------------------------------
+
+    def roleNames(self) -> dict[int, bytes]:  # noqa: N802
+        roles = {_ROLE0 + i: name.encode() for i, name in enumerate(CSV_COLUMNS)}
+        roles[_FAILED_ROW_INDEX_ROLE] = b"rowIndex"
+        roles[_FAILED_STATUS_ROLE] = b"status"
+        roles[_FAILED_ERROR_ROLE] = b"error"
+        roles[_FAILED_SELECTED_ROLE] = b"selected"
+        return roles
+
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(self._items)
+
+    def data(self, index: QModelIndex, role: int = 0):
+        if not index.isValid():
+            return None
+        item = self._items[index.row()]
+        if role == _FAILED_ROW_INDEX_ROLE:
+            return item.row_index
+        if role == _FAILED_STATUS_ROLE:
+            return item.status
+        if role == _FAILED_ERROR_ROLE:
+            return item.error
+        if role == _FAILED_SELECTED_ROLE:
+            return item.selected
+        col = role - _ROLE0
+        if 0 <= col < len(CSV_COLUMNS):
+            return item.row.get(CSV_COLUMNS[col], "")
+        return None
+
+    # -- QML API -----------------------------------------------------------
+
+    @pyqtProperty(int, notify=countChanged)
+    def count(self) -> int:
+        return len(self._items)
+
+    @pyqtProperty(int, notify=selectionChanged)
+    def selectedCount(self) -> int:
+        return sum(1 for item in self._items if item.selected)
+
+    @pyqtProperty(bool, notify=selectionChanged)
+    def hasSelectedSaveFailed(self) -> bool:
+        return any(item.selected and item.status == "save_failed" for item in self._items)
+
+    @pyqtProperty(bool, notify=summaryChanged)
+    def hasSaveFailed(self) -> bool:
+        return any(item.status == "save_failed" for item in self._items)
+
+    @pyqtProperty(int, notify=summaryChanged)
+    def fillFailedCount(self) -> int:
+        return sum(1 for item in self._items if item.status == "fill_failed")
+
+    @pyqtProperty(int, notify=summaryChanged)
+    def saveFailedCount(self) -> int:
+        return sum(1 for item in self._items if item.status == "save_failed")
+
+    @pyqtProperty(int, notify=summaryChanged)
+    def unprocessedCount(self) -> int:
+        return sum(1 for item in self._items if item.status == "unprocessed")
+
+    @pyqtProperty(str, notify=summaryChanged)
+    def summaryText(self) -> str:
+        if not self._items:
+            return ""
+        counts = {"fill_failed": 0, "save_failed": 0, "unprocessed": 0}
+        for item in self._items:
+            counts[item.status] = counts.get(item.status, 0) + 1
+        parts: list[str] = []
+        if counts["fill_failed"]:
+            parts.append(f"{counts['fill_failed']} gagal isi")
+        if counts["save_failed"]:
+            parts.append(f"{counts['save_failed']} gagal simpan")
+        if counts["unprocessed"]:
+            parts.append(f"{counts['unprocessed']} belum diupload")
+        return ", ".join(parts)
+
+    @pyqtSlot(int, bool)
+    def setSelected(self, index: int, selected: bool) -> None:  # noqa: N802
+        if not 0 <= index < len(self._items):
+            return
+        if self._items[index].selected == selected:
+            return
+        self._items[index].selected = selected
+        qidx = self.index(index, 0)
+        self.dataChanged.emit(qidx, qidx, [_FAILED_SELECTED_ROLE])
+        self.selectionChanged.emit()
+
+    @pyqtSlot()
+    def selectAllSafe(self) -> None:  # noqa: N802
+        self._bulk_select(lambda item: item.status != "save_failed")
+
+    @pyqtSlot()
+    def selectAll(self) -> None:  # noqa: N802
+        self._bulk_select(lambda _item: True)
+
+    @pyqtSlot()
+    def deselectAll(self) -> None:  # noqa: N802
+        self._bulk_select(lambda _item: False)
+
+    @pyqtSlot()
+    def clear(self) -> None:
+        if not self._items:
+            return
+        self.beginResetModel()
+        self._items = []
+        self.endResetModel()
+        self.countChanged.emit()
+        self.selectionChanged.emit()
+        self.summaryChanged.emit()
+
+    def _bulk_select(self, predicate) -> None:
+        changed = False
+        for item in self._items:
+            target = bool(predicate(item))
+            if item.selected != target:
+                item.selected = target
+                changed = True
+        if changed and self._items:
+            self.dataChanged.emit(
+                self.index(0, 0),
+                self.index(len(self._items) - 1, 0),
+                [_FAILED_SELECTED_ROLE],
+            )
+            self.selectionChanged.emit()
+
+    # -- Python API --------------------------------------------------------
+
+    def apply_outcome(self, outcome: EntryOutcome) -> None:
+        """Merge a single entry outcome into the failed queue."""
+        pos = next(
+            (i for i, item in enumerate(self._items) if item.row_index == outcome.row_index),
+            None,
+        )
+        if outcome.status == "succeeded":
+            if pos is None:
+                return
+            self.beginRemoveRows(QModelIndex(), pos, pos)
+            self._items.pop(pos)
+            self.endRemoveRows()
+            self.countChanged.emit()
+            self.selectionChanged.emit()
+            self.summaryChanged.emit()
+            return
+
+        row_snapshot = {c: str(outcome.row.get(c) or "") for c in CSV_COLUMNS}
+        default_selected = outcome.status != "save_failed"
+        if pos is not None:
+            existing = self._items[pos]
+            existing.row = row_snapshot
+            existing.status = outcome.status
+            existing.error = outcome.error
+            existing.selected = default_selected
+            qidx = self.index(pos, 0)
+            self.dataChanged.emit(qidx, qidx)
+            self.selectionChanged.emit()
+            self.summaryChanged.emit()
+            return
+
+        ins = next(
+            (i for i, item in enumerate(self._items) if item.row_index > outcome.row_index),
+            len(self._items),
+        )
+        self.beginInsertRows(QModelIndex(), ins, ins)
+        self._items.insert(
+            ins,
+            _FailedItem(
+                row_index=outcome.row_index,
+                row=row_snapshot,
+                status=outcome.status,
+                error=outcome.error,
+                selected=default_selected,
+            ),
+        )
+        self.endInsertRows()
+        self.countChanged.emit()
+        self.selectionChanged.emit()
+        self.summaryChanged.emit()
+
+    def sync_row_field(self, row_index: int, column: str, value: str) -> None:
+        """Reflect in-app DataPage edits inside a queued failed entry snapshot."""
+        if column not in CSV_COLUMNS:
+            return
+        for pos, item in enumerate(self._items):
+            if item.row_index == row_index:
+                if item.row.get(column) == value:
+                    return
+                item.row[column] = value
+                qidx = self.index(pos, 0)
+                self.dataChanged.emit(qidx, qidx, [_ROLE0 + CSV_COLUMNS.index(column)])
+                return
+
+    def selected_entries(self) -> list[tuple[int, dict[str, str]]]:
+        """Return (row_index, row_copy) pairs for every checked entry."""
+        return [(item.row_index, dict(item.row)) for item in self._items if item.selected]
+
+    def all_rows(self) -> list[dict[str, str]]:
+        """Return CSV-column dicts for all queued entries (for export)."""
+        return [{c: item.row.get(c, "") for c in CSV_COLUMNS} for item in self._items]
+
+    def items_snapshot(self) -> list[tuple[int, str, str]]:
+        """Return (row_index, status, error) tuples for current failed items."""
+        return [(item.row_index, item.status, item.error) for item in self._items]
 
 
 class _RunWorker(QThread):
@@ -133,22 +415,30 @@ class _RunWorker(QThread):
 
     progress = pyqtSignal(int, int, str)
     log = pyqtSignal(str)
-    done = pyqtSignal(bool)
+    entry_outcome = pyqtSignal(object)
+    done = pyqtSignal(bool, object)
 
-    def __init__(self, config: LogbookConfig) -> None:
+    def __init__(
+        self,
+        config: LogbookConfig,
+        entries: list[tuple[int, dict[str, str]]] | None = None,
+    ) -> None:
         super().__init__()
         self.automator = LogbookAutomator(
             config=config,
             progress_callback=self.progress.emit,
             log_callback=self.log.emit,
+            entry_callback=self.entry_outcome.emit,
+            entries=entries,
         )
 
     def run(self) -> None:
         try:
-            self.done.emit(self.automator.run())
+            ok = self.automator.run()
+            self.done.emit(ok, self.automator.last_summary)
         except Exception as exc:  # pragma: no cover - defensive thread boundary
             self.log.emit(f"✗ Fatal error: {exc}")
-            self.done.emit(False)
+            self.done.emit(False, self.automator.last_summary)
 
 
 def _config_prop(type_, field: str, notify):
@@ -198,12 +488,21 @@ class AppController(QObject):
         self._data_message_kind = "idle"
         self._has_unsaved_changes = False
         self._worker: _RunWorker | None = None
+        self._last_run_csv_path = ""
+        self._loaded_csv_path = ""
+        self._last_run_raw_csv_path = ""
         self._rows_model = LogbookRowsModel()
+        self._failed_entries = FailedEntriesModel()
         self._rows_model.modified.connect(self._mark_unsaved)
+        self._rows_model.rowFieldEdited.connect(self._on_row_field_edited)
 
     @pyqtProperty(QObject, constant=True)
     def rows(self) -> LogbookRowsModel:
         return self._rows_model
+
+    @pyqtProperty(QObject, constant=True)
+    def failedEntries(self) -> FailedEntriesModel:
+        return self._failed_entries
 
     # ------------------------------------------------------------------
     # Run state
@@ -313,6 +612,7 @@ class AppController(QObject):
                 writer.writeheader()
                 writer.writerows(data)
             self.csvPath = path
+            self._loaded_csv_path = _norm_csv_path(path)
             self._set_unsaved_changes(False)
             msg = f"Berhasil menyimpan {len(data)} baris ke {path}"
             self._set_data_message(msg, "success")
@@ -339,7 +639,13 @@ class AppController(QObject):
             result = read_csv_rows(path)
             self._rows_model.load(result.rows)
             self._rows_model.pad_to(3)
+            self._loaded_csv_path = _norm_csv_path(path)
             self._set_unsaved_changes(False)
+
+            if self._last_run_csv_path and self._loaded_csv_path != self._last_run_csv_path:
+                self._failed_entries.clear()
+            elif self._loaded_csv_path == self._last_run_csv_path:
+                self._apply_failed_statuses_to_rows()
 
             if result.warnings:
                 for warning in result.warnings:
@@ -357,9 +663,68 @@ class AppController(QObject):
             self._set_data_message(msg, "error")
             self._log(f"❌ {msg}")
 
+    @pyqtSlot(result=bool)
+    def prepareEditFailedInDataTab(self) -> bool:  # noqa: N802
+        """Ensure the failed run's CSV is loaded in DataPage with row statuses applied."""
+        if not self._last_run_csv_path:
+            return True
+        if self._loaded_csv_path != self._last_run_csv_path or self._rows_model.count == 0:
+            if self._has_unsaved_changes:
+                return True
+            if self._last_run_raw_csv_path:
+                try:
+                    result = read_csv_rows(self._last_run_raw_csv_path)
+                    self._rows_model.load(result.rows)
+                    self._rows_model.pad_to(3)
+                    self._loaded_csv_path = self._last_run_csv_path
+                    self._set_unsaved_changes(False)
+                except Exception as exc:
+                    self._log(f"❌ Gagal memuat CSV untuk diedit: {exc}")
+                    return False
+        self._apply_failed_statuses_to_rows()
+        return True
+
+    @pyqtSlot()
+    def exportFailedCsv(self) -> None:  # noqa: N802
+        """Export queued failed/unprocessed entries to a standard CSV file."""
+        rows = self._failed_entries.all_rows()
+        if not rows:
+            return
+        if not (path := self._choose_file("Export Failed Entries CSV", _CSV_FILTERS, "csv")):
+            return
+        try:
+            with open(path, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
+                writer.writeheader()
+                writer.writerows(rows)
+            self._log(f"Exported {len(rows)} failed/unprocessed entries to {path}")
+        except Exception as exc:
+            self._log(f"❌ Gagal mengekspor CSV gagal: {exc}")
+
     # ------------------------------------------------------------------
     # Automation actions
     # ------------------------------------------------------------------
+
+    def _launch_worker(
+        self,
+        config: LogbookConfig,
+        entries: list[tuple[int, dict[str, str]]] | None,
+        start_log: str,
+    ) -> None:
+        self._worker = _RunWorker(config, entries=entries)
+        self._worker.progress.connect(self._on_progress)
+        self._worker.log.connect(self._append_log)
+        self._worker.entry_outcome.connect(self._on_entry_outcome)
+        self._worker.done.connect(self._on_done)
+
+        self._progress_current = 0
+        self._progress_total = len(entries) if entries is not None else 0
+        self.progressChanged.emit()
+
+        self._set_running(True)
+        self._clear_log()
+        self._log(start_log)
+        self._worker.start()
 
     @pyqtSlot()
     def start(self) -> None:
@@ -382,15 +747,34 @@ class AppController(QObject):
             if reply != QMessageBox.StandardButton.Yes:
                 return
 
-        self._worker = _RunWorker(config)
-        self._worker.progress.connect(self._on_progress)
-        self._worker.log.connect(self._append_log)
-        self._worker.done.connect(self._on_done)
+        self._failed_entries.clear()
+        self._rows_model.clear_statuses()
+        self._last_run_raw_csv_path = config.csv_path
+        self._last_run_csv_path = _norm_csv_path(config.csv_path)
+        self._launch_worker(
+            config,
+            entries=None,
+            start_log=f"Starting automation with {config.csv_path}...",
+        )
 
-        self._set_running(True)
-        self._clear_log()
-        self._log(f"Starting automation with {config.csv_path}...")
-        self._worker.start()
+    @pyqtSlot()
+    def retryFailed(self) -> None:  # noqa: N802
+        """Re-upload only the selected failed/unprocessed entries."""
+        if self._running:
+            return
+        entries = self._failed_entries.selected_entries()
+        if not entries:
+            return
+        config = self._gather_config()
+        if not config.username or not config.password:
+            self._log("⚠ Username dan password wajib diisi.")
+            return
+
+        self._launch_worker(
+            config,
+            entries=entries,
+            start_log=f"Retrying {len(entries)} selected failed/unprocessed entries...",
+        )
 
     @pyqtSlot()
     def stop(self) -> None:
@@ -400,6 +784,85 @@ class AppController(QObject):
         self._stopping = True
         self.stoppingChanged.emit()
         self._set_status("Stopping...", "running")
+
+    def load_preview_data(self) -> None:
+        """Populate realistic mock internship rows and outcomes for offline UI preview."""
+        sample_entries = [
+            (2, "Onboarding & Pengenalan Tim", "offline", "Kantor Mitra", "kegiatan"),
+            (3, "Setup Environment & Repository Project", "offline", "Kantor Mitra", "kegiatan"),
+            (4, "Bimbingan Mingguan & Review Target Magang", "online", "Zoom Meeting", "bimbingan"),
+            (5, "Analisis Kebutuhan Modul Dashboard", "offline", "Kantor Mitra", "kegiatan"),
+            (6, "Implementasi Endpoint REST API", "hybrid", "Kantor Mitra", "kegiatan"),
+            (9, "Integrasi Komponen Frontend & Validasi Form", "online", "Google Meet", "kegiatan"),
+            (10, "Code Review & Perbaikan Bug", "offline", "Kantor Mitra", "kegiatan"),
+            (11, "Penulisan Unit & Integration Test", "offline", "Kantor Mitra", "kegiatan"),
+            (12, "Dokumentasi Teknis & Panduan Deployment", "online", "Google Meet", "kegiatan"),
+            (13, "Presentasi Progres Magang ke Pembimbing", "hybrid", "Ruang Meeting", "bimbingan"),
+        ]
+        sample_rows = [
+            {
+                "tanggal": f"{day:02d}/09/2026",
+                "mulai": "09:00",
+                "selesai": "17:00",
+                "keterangan": title,
+                "file": f"files/bukti_{idx + 1}.jpeg",
+                "tipe": tipe,
+                "lokasi": lokasi,
+                "berita": berita,
+            }
+            for idx, (day, title, tipe, lokasi, berita) in enumerate(sample_entries)
+        ]
+        self._rows_model.load(sample_rows)
+        self._set_unsaved_changes(False)
+        self._last_run_raw_csv_path = "preview.csv"
+        self._last_run_csv_path = _norm_csv_path("preview.csv")
+        self._loaded_csv_path = self._last_run_csv_path
+
+        outcomes = [
+            EntryOutcome(0, sample_rows[0], "succeeded"),
+            EntryOutcome(1, sample_rows[1], "fill_failed", "File tidak ditemukan: files/bukti_2.jpeg"),
+            EntryOutcome(2, sample_rows[2], "save_failed", "Portal gagal memproses penyimpanan data."),
+            *(
+                EntryOutcome(i, sample_rows[i], "unprocessed", "Dihentikan oleh pengguna")
+                for i in range(3, len(sample_rows))
+            ),
+        ]
+        for outcome in outcomes:
+            self._on_entry_outcome(outcome)
+
+        self._progress_current = 3
+        self._progress_total = len(sample_rows)
+        self._on_done(False, RunSummary(outcomes=outcomes, started_entries=True))
+        for line in (
+            "Starting automation with preview.csv...",
+            "Logging in...",
+            "✅ Login successful",
+            "Navigating to logbook form...",
+            "Form opened",
+            "[0/10] Filling entry 1/10...",
+            "Entry 1/10: Onboarding & Pengenalan Tim",
+            "Mengisi tanggal: 02/09/2026 (09:00 - 17:00)",
+            "Memilih dosen penggerak & tipe kegiatan: offline",
+            "Mengunggah lampiran: files/bukti_1.jpeg",
+            "Menyimpan baris #1 ke portal...",
+            "✅ Baris #1 tersimpan",
+            "[1/10] Filling entry 2/10...",
+            "Entry 2/10: Setup Environment & Repository Project",
+            "Mengisi tanggal: 03/09/2026 (09:00 - 17:00)",
+            "Memilih dosen penggerak & tipe kegiatan: offline",
+            "File tidak ditemukan: files/bukti_2.jpeg",
+            "Skipped entry 2 due to error",
+            "[2/10] Filling entry 3/10...",
+            "Entry 3/10: Bimbingan Mingguan & Review Target Magang",
+            "Mengisi tanggal: 04/09/2026 (09:00 - 17:00)",
+            "Mengunggah lampiran: files/bukti_3.jpeg",
+            "Menyimpan baris #3 ke portal...",
+            "❌ Portal gagal memproses penyimpanan data.",
+            "Periksa baris 3 di portal sebelum menjalankan ulang.",
+            "⚠ Selesai dengan 1 berhasil, 9 gagal/belum diupload.",
+            "Preview mode aktif: data simulasi dimuat tanpa koneksi portal.",
+        ):
+            self._log(line)
 
     @pyqtSlot()
     def shutdown(self) -> None:
@@ -448,18 +911,42 @@ class AppController(QObject):
             self._status_kind = kind
             self.statusKindChanged.emit()
 
+    def _on_row_field_edited(self, row: int, column: str, value: str) -> None:
+        if self._loaded_csv_path and self._loaded_csv_path == self._last_run_csv_path:
+            self._failed_entries.sync_row_field(row, column, value)
+
+    def _apply_failed_statuses_to_rows(self) -> None:
+        for row_idx, status, error in self._failed_entries.items_snapshot():
+            self._rows_model.set_row_status(row_idx, status, error)
+
+    def _on_entry_outcome(self, outcome: EntryOutcome) -> None:
+        self._failed_entries.apply_outcome(outcome)
+        if self._loaded_csv_path and self._loaded_csv_path == self._last_run_csv_path:
+            self._rows_model.set_row_status(
+                outcome.row_index, outcome.status, outcome.error
+            )
+
     def _on_progress(self, current: int, total: int, message: str) -> None:
         self._progress_current = current
         self._progress_total = total
         self.progressChanged.emit()
         self._log(message)
 
-    def _on_done(self, success: bool) -> None:
+    def _on_done(self, success: bool, summary: RunSummary) -> None:
         self._set_running(False)
-        if success:
+        remaining = self._failed_entries.count
+        if success and remaining == 0:
             self._progress_current = self._progress_total or 1
             self._progress_total = self._progress_total or 1
             self._set_status("Completed ✓", "success")
+        elif remaining > 0 and (success or summary.started_entries):
+            if success:
+                self._progress_current = self._progress_total or 1
+                self._progress_total = self._progress_total or 1
+            self._set_status(
+                f"{remaining} baris gagal diupload/disimpan",
+                "warning",
+            )
         else:
             self._set_status("Failed ✗", "error")
         self.progressChanged.emit()
@@ -476,3 +963,87 @@ class AppController(QObject):
     def _append_log(self, message: str) -> None:
         self._log_text += f"{message}\n"
         self.logTextChanged.emit()
+
+
+if __name__ == "__main__":
+    import tempfile
+    from pathlib import Path as _Path
+    from PyQt6.QtWidgets import QApplication
+
+    _app = QApplication([])
+
+    ctrl = AppController()
+    rows_sample = [
+        {
+            "tanggal": f"0{i}/09/2026",
+            "mulai": "09:00",
+            "selesai": "17:00",
+            "keterangan": f"Log {i}",
+            "file": f"files/{i}.jpg",
+            "tipe": "offline",
+            "lokasi": "Bogor",
+            "berita": "kegiatan",
+        }
+        for i in range(1, 5)
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        csv_path = _Path(tmp) / "test_data.csv"
+        with open(csv_path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
+            writer.writeheader()
+            writer.writerows(rows_sample)
+
+        ctrl.csvPath = str(csv_path)
+        ctrl.loadCsv()
+        assert ctrl.rows.count == 4
+        assert all(set(r.keys()) == set(CSV_COLUMNS) for r in ctrl.rows.to_rows())
+
+        ctrl._last_run_raw_csv_path = str(csv_path)
+        ctrl._last_run_csv_path = _norm_csv_path(str(csv_path))
+
+        # Initial run: row 0 succeeded, row 1 fill_failed, row 2 save_failed, row 3 unprocessed
+        ctrl._on_entry_outcome(EntryOutcome(0, rows_sample[0], "succeeded"))
+        ctrl._on_entry_outcome(
+            EntryOutcome(1, rows_sample[1], "fill_failed", "File tidak ditemukan")
+        )
+        ctrl._on_entry_outcome(
+            EntryOutcome(2, rows_sample[2], "save_failed", "Portal gagal memproses penyimpanan data.")
+        )
+        ctrl._on_entry_outcome(
+            EntryOutcome(3, rows_sample[3], "unprocessed", "Aborted")
+        )
+
+        fe = ctrl.failedEntries
+        assert fe.count == 3
+        assert fe.selectedCount == 2  # fill_failed + unprocessed checked; save_failed unchecked
+        assert fe.hasSelectedSaveFailed is False
+
+        # Edit row 1 in LogbookRowsModel -> syncs into FailedEntriesModel
+        ctrl.rows.setField(1, "file", "files/fixed_2.jpg")
+        selected = fe.selected_entries()
+        assert [idx for idx, _ in selected] == [1, 3]
+        assert selected[0][1]["file"] == "files/fixed_2.jpg"
+
+        # Pre-login failure on retry must preserve existing FailedEntriesModel items
+        ctrl._on_done(False, RunSummary(started_entries=False, aborted=True))
+        assert fe.count == 3
+        assert ctrl.statusKind == "error"
+
+        # Partial retry: only row 1 succeeds, row 3 fails again, row 2 untouched
+        ctrl._on_entry_outcome(EntryOutcome(1, selected[0][1], "succeeded"))
+        ctrl._on_entry_outcome(EntryOutcome(3, selected[1][1], "fill_failed", "Timeout"))
+        ctrl._on_done(False, RunSummary(started_entries=True, outcomes=[EntryOutcome(1, selected[0][1], "succeeded")]))
+        assert fe.count == 2
+        assert ctrl.statusKind == "warning"
+
+        # Check save_failed warning flag
+        fe.selectAll()
+        assert fe.hasSelectedSaveFailed is True
+
+        # Exported rows strictly match CSV_COLUMNS
+        exported = fe.all_rows()
+        assert len(exported) == 2
+        assert all(list(r.keys()) == CSV_COLUMNS for r in exported)
+
+    print("self-check OK: FailedEntriesModel, status sync & retry merge verified")
