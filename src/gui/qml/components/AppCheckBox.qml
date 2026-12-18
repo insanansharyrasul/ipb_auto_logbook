@@ -5,10 +5,12 @@ import "../Theme.js" as Theme
 CheckBox {
     id: root
 
-    spacing: Theme.spaceSm
+    spacing: text !== "" ? Theme.spaceSm : 0
     font.pixelSize: Theme.fontSize
     topPadding: 0
     bottomPadding: 0
+    implicitWidth: text !== "" ? (indicator.width + spacing + contentItem.implicitWidth) : indicator.width
+    implicitHeight: Math.max(indicator.height, text !== "" ? contentItem.implicitHeight : 0)
 
     indicator: Rectangle {
         implicitWidth: 18
@@ -31,10 +33,15 @@ CheckBox {
     }
 
     contentItem: Text {
+        visible: root.text !== ""
         text: root.text
         color: Theme.text
         font.pixelSize: Theme.fontSize
-        leftPadding: root.indicator.width + root.spacing
+        leftPadding: root.text !== "" ? (root.indicator.width + root.spacing) : 0
         verticalAlignment: Text.AlignVCenter
+    }
+
+    HoverHandler {
+        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
     }
 }
