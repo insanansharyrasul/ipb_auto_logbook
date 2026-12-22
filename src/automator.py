@@ -11,7 +11,9 @@ from typing import Callable, Literal, Optional
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
-CSV_COLUMNS = ["tanggal", "mulai", "selesai", "keterangan", "file", "tipe", "lokasi", "berita"]
+CSV_COLUMNS = ["tanggal", "mulai", "selesai", "keterangan", "file", "tipe", "lokasi", "berita", "dosen"]
+# "dosen" adds lecturers to the configured ones for that row only.
+OPTIONAL_COLUMNS = ("dosen",)
 _DATA_FIELDS = ("tanggal", "mulai", "selesai", "keterangan", "file", "lokasi")
 TIPE_OPTIONS = ("offline", "online", "hybrid")  # portal labels are the capitalized form
 BERITA_OPTIONS = {
@@ -119,7 +121,10 @@ def read_csv_rows(path: str) -> CsvLoadResult:
 
     reader.fieldnames = [(h or "").strip().lower() for h in reader.fieldnames]
     warnings: list[str] = []
-    missing = [col for col in CSV_COLUMNS if col not in reader.fieldnames]
+    missing = [
+        col for col in CSV_COLUMNS
+        if col not in reader.fieldnames and col not in OPTIONAL_COLUMNS
+    ]
     if missing:
         warnings.append(
             f"Kolom wajib tidak ditemukan di header CSV: {', '.join(missing)}."
@@ -205,6 +210,11 @@ def resolve_attachment_path(file_path: str) -> Optional[Path]:
 def clean_string(string: str) -> str:
     """Normalize a string: lowercase and strip whitespace."""
     return string.lower().replace(" ", "")
+
+
+def split_dosen(value: str) -> list[str]:
+    """Split the dosen field on ';' (names themselves contain commas)."""
+    return [name.strip() for name in value.split(";") if name.strip()]
 
 
 @dataclass
@@ -543,7 +553,12 @@ class LogbookAutomator:
             page.get_by_role("option", name=berita).click()
 
             # Dosen Penggerak
-            page.get_by_label(self.config.dosen).check()
+            names = split_dosen(f"{self.config.dosen};{row.get('dosen', '')}")
+            if not names:
+                self._log_cb("Dosen Penggerak belum diisi.")
+                return False, "Dosen Penggerak belum diisi"
+            for name in names:
+                page.get_by_label(name).check()
 
             # Tipe
             tipe = clean_string(row["tipe"])
@@ -595,6 +610,9 @@ if __name__ == "__main__":
     assert loaded == LogbookConfig(**{**asdict(cfg), "password": ""})
     assert loaded.password == "", "password must never be persisted"
 
+    assert split_dosen(" A, S.P., M.Si. ; B, Ph.D.;") == ["A, S.P., M.Si.", "B, Ph.D."]
+    assert split_dosen(" ; ") == []
+
     # Dev-mode base dir resolves under the project root, not sys.executable.
     assert resolve_to_absolute_path("data.csv").endswith("data.csv")
     assert (
@@ -631,6 +649,7 @@ if __name__ == "__main__":
         assert res.rows[0]["berita"] == "kegiatan"
         assert res.rows[1]["tipe"] == "wfh"
         assert len(res.warnings) == 1 and "Baris 2" in res.warnings[0]
+        assert res.rows[0]["dosen"] == "", "dosen column is optional"
 
         missing_col = tmp_dir / "missing_col.csv"
         missing_col.write_text(

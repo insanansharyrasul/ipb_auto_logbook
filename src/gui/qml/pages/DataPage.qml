@@ -148,7 +148,7 @@ Item {
                         spacing: Theme.columnGap
 
                         Repeater {
-                            model: ["Tanggal", "Mulai", "Selesai", "Keterangan", "File", "Tipe", "Lokasi", "Berita"]
+                            model: ["Tanggal", "Mulai", "Selesai", "Keterangan", "File", "Tipe", "Lokasi", "Berita", "Dosen Tambahan"]
 
                             Text {
                                 required property int index
@@ -185,6 +185,7 @@ Item {
                             required property string tipe
                             required property string lokasi
                             required property string berita
+                            required property string dosen
                             required property string uploadStatus
                             required property string uploadError
 
@@ -262,6 +263,7 @@ Item {
 
                                 RowLayout {
                                     Layout.preferredWidth: Theme.columnWidths[4]
+                                    Layout.fillWidth: false
                                     spacing: Theme.spaceXs
 
                                     AppTextField {
@@ -299,6 +301,14 @@ Item {
                                     model: page.beritaValues
                                     currentIndex: Math.max(0, page.beritaValues.indexOf(rowRoot.berita))
                                     onActivated: Controller.rows.setField(rowRoot.index, "berita", currentText)
+                                }
+
+                                AppTextField {
+                                    compact: true
+                                    Layout.preferredWidth: Theme.columnWidths[8]
+                                    text: rowRoot.dosen
+                                    placeholderText: "opsional"
+                                    onTextEdited: Controller.rows.setField(rowRoot.index, "dosen", text)
                                 }
 
                                 Item { Layout.fillWidth: true }

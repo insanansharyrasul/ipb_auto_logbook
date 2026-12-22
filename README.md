@@ -160,7 +160,7 @@ uv run python main.py
 The CLI will prompt you for configuration values step-by-step:
 
 * Portal Username & Password (password input is masked for security).
-* Mentor name (Dosen Penggerak - must match the portal text exactly).
+* Mentor name (Dosen Penggerak - must match the portal text exactly; separate multiple names with `;`).
 * Row Number of your MBKM activity.
 * Academic Semester.
 * Path to your logbook CSV file.
@@ -173,7 +173,7 @@ Use the following guidelines to enter configurations so the automator can find t
 
 | Config Field                 | Where to find it in the Student Portal                                                                                          | Example Input                          |
 | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------- |
-| **Dosen**              | Go to Activity details $\rightarrow$ Log $\rightarrow$ Tambah. Copy the full name of the Dosen Penggerak from the dropdown. | `"Jeffrey Einstein, S.Komp., Ph.D."` |
+| **Dosen**              | Go to Activity details $\rightarrow$ Log $\rightarrow$ Tambah. Copy the full name of each Dosen Penggerak from the checkbox list; separate multiple names with `;`. | `"Jeffrey Einstein, S.Komp., Ph.D."` |
 | **Row Number (Baris)** | Indicated in the leftmost column (`No`) of the main Activities table. Enter the ID number, not your manual count.             | `"1"`                                |
 | **Semester**           | Indicated in the `Tahun Semester` column of the main Activities table. Must be written exactly as is.                         | `"2026/2027 Semester Genap"`         |
 
@@ -184,7 +184,7 @@ Use the following guidelines to enter configurations so the automator can find t
 
 ## CSV Format
 
-The logbook CSV file must contain **8 columns** with lowercase headers.
+The logbook CSV file must contain **8 columns** with lowercase headers, plus an optional `dosen` column.
 
 > [!NOTE]
 > Double quotes around fields are optional. Standard spreadsheet software (like Microsoft Excel or Google Sheets) will automatically wrap values in double quotes only if they contain commas or newlines. Both quoted and unquoted formats are fully supported.
@@ -199,6 +199,7 @@ The logbook CSV file must contain **8 columns** with lowercase headers.
 | `tipe`       | Type of activity (`offline` / `online` / `hybrid`)        | `offline`                                 |
 | `lokasi`     | Specific location where the activity took place                 | `SC IPB`                                  |
 | `berita`     | Category of activity (`kegiatan` / `ujian` / `bimbingan`) | `kegiatan`                                |
+| `dosen`      | *Optional.* Extra Dosen Penggerak for this row only, added to the configured one; separate with `;` | `Dr. Tony Irawan, S.E., M.App.Ec.` |
 
 *Supported attachment file formats: `.png`, `.jpeg`, `.jpg`, `.pdf`.*
 *You can download a ready-to-use CSV template directly from the Chrome Extension panel, or use the sample [data.csv](./data.csv) file.*

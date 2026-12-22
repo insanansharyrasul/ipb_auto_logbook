@@ -97,7 +97,8 @@ Item {
                         text: "Dosen"
                         info: "Nama Dosen Penggerak dari Student Portal.\n"
                               + "Kemahasiswaan → Aktivitas → Log (ikon list) → Tambah.\n"
-                              + "Contoh: 'Jeffrey Einstein, S.Komp., Ph.D.'."
+                              + "Contoh: 'Jeffrey Einstein, S.Komp., Ph.D.'.\n"
+                              + "Lebih dari satu dosen: pisahkan dengan titik koma (;)."
                     }
                     AppTextField {
                         Layout.fillWidth: true

@@ -33,8 +33,8 @@ const clearDB = () => idb('readwrite', store => store.clear());
 
 // Trigger CSV Template Download
 function downloadCSVTemplate() {
-  const headers = '"tanggal","mulai","selesai","keterangan","file","tipe","lokasi","berita"\n';
-  const sampleRow = '"04/02/2026","15:00","16:00","Diskusi project dan pembagian jobdesk","files/bukti_04_02_2026.png","offline","SC IPB","kegiatan"\n';
+  const headers = '"tanggal","mulai","selesai","keterangan","file","tipe","lokasi","berita","dosen"\n';
+  const sampleRow = '"04/02/2026","15:00","16:00","Diskusi project dan pembagian jobdesk","files/bukti_04_02_2026.png","offline","SC IPB","kegiatan",""\n';
 
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([headers + sampleRow], { type: 'text/csv;charset=utf-8;' }));
@@ -502,7 +502,7 @@ function injectUI() {
       
       <div class="form-group">
         <div class="section-title">Parameter Logbook</div>
-        <label for="dosen-input">Dosen Penggerak</label>
+        <label for="dosen-input">Dosen Penggerak (pisahkan dengan ; jika lebih dari satu)</label>
         <input type="text" id="dosen-input" placeholder="Jeffrey Einstein, S.Komp., Ph.D." />
       </div>
       
@@ -989,10 +989,13 @@ async function runAutomationStep() {
           }
         }
 
-        // 5. Dosen Penggerak
+        // 5. Dosen Penggerak (names contain commas, so ';' separates them)
         const labels = Array.from(document.querySelectorAll('label'));
-        const targetLabel = labels.find(l => l.textContent.toLowerCase().includes(dosenName.toLowerCase()));
-        if (targetLabel) {
+        const dosenNames = `${dosenName || ''};${row.dosen || ''}`.split(';').map(n => n.trim()).filter(Boolean);
+        if (!dosenNames.length) throw new Error('Dosen Penggerak belum diisi');
+        for (const name of dosenNames) {
+          const targetLabel = labels.find(l => l.textContent.toLowerCase().includes(name.toLowerCase()));
+          if (!targetLabel) throw new Error(`Dosen Penggerak tidak ditemukan: ${name}`);
           const inputId = targetLabel.getAttribute('for');
           let input = inputId ? document.getElementById(inputId) : targetLabel.querySelector('input[type="checkbox"], input[type="radio"]');
           if (!input) {

@@ -20,7 +20,7 @@ def main() -> None:
     config = LogbookConfig(
         username=_prompt("Username"),
         password=getpass("Password: "),
-        dosen=_prompt("Dosen Penggerak (exact name)"),
+        dosen=_prompt("Dosen Penggerak (exact name, pisahkan dengan ; jika lebih dari satu)"),
         row_number=_prompt("Row Number"),
         semester=_prompt("Semester (e.g. 2026/2027 Semester Genap)"),
         csv_path=_prompt("CSV file", "data.csv"),

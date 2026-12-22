@@ -48,7 +48,7 @@ var fontSizeSmall = 12
 var fontSizeTitle = 18
 var fontSizeHero = 28
 
-// Logbook Data columns (sum + gaps = ~954 px minimum table width)
-var columnWidths = [100, 72, 72, 190, 162, 84, 140, 100]
+// Logbook Data columns (sum + gaps = ~1142 px minimum table width)
+var columnWidths = [100, 72, 72, 190, 162, 84, 140, 100, 180]
 var columnGap = 8
-var tableMinWidth = 992
+var tableMinWidth = 1180
