@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import os
+import re
 import sys
 import threading
 from dataclasses import asdict, dataclass, field
@@ -218,6 +219,11 @@ def clean_string(string: str) -> str:
     return string.lower().replace(" ", "")
 
 
+def same_numbers(a: str, b: str) -> bool:
+    """Compare dates or times ignoring separators and leading zeros."""
+    return [int(n) for n in re.findall(r"\d+", a)] == [int(n) for n in re.findall(r"\d+", b)]
+
+
 def split_dosen(value: str) -> list[str]:
     """Split the dosen field on ';' (names themselves contain commas)."""
     return [name.strip() for name in value.split(";") if name.strip()]
@@ -234,7 +240,7 @@ class LogbookConfig:
     semester: str = ""
     csv_path: str = "data.csv"
     headless: bool = False
-    slow_mo: int = 200
+    save_delay: int = 1000  # ms, between saves and before navigation clicks
 
     def save_to_file(self, path: str) -> None:
         """Save config to a JSON file (excluding password)."""
@@ -248,6 +254,7 @@ class LogbookConfig:
         """Load config from a JSON file. Password must be provided separately."""
         with open(path, "r") as f:
             data = json.load(f)
+        data.pop("slow_mo", None)  # configs saved before save_delay replaced it
         return cls(password="", **data)
 
 
@@ -312,6 +319,13 @@ class LogbookAutomator:
         """Execute the automation. Returns True only if all entries succeeded."""
         self._stop_flag.clear()
         self.last_summary = RunSummary()
+
+        if not self.config.row_number.strip() or not self.config.semester.strip():
+            msg = "Row Number dan Semester wajib diisi."
+            self._log_cb(f"⚠ {msg}")
+            self.last_summary.aborted = True
+            self.last_summary.abort_reason = msg
+            return False
 
         if self._entries is None:
             try:
@@ -385,6 +399,8 @@ class LogbookAutomator:
                             )
                             return False
                         self._record_outcome(orig_idx, row, "succeeded")
+                        if pos < total - 1:
+                            self._pause()
 
                     # Always reopen a clean form; a failed entry leaves stale values
                     # that make the next entry fail too.
@@ -431,6 +447,10 @@ class LogbookAutomator:
     # Steps
     # ------------------------------------------------------------------
 
+    def _pause(self) -> None:
+        """Wait out the configured delay; a stop request ends it early."""
+        self._stop_flag.wait(self.config.save_delay / 1000)
+
     def _launch_browser(self, p):
         """Use the system Edge/Chrome, else Playwright's own Chromium."""
         for channel in ("msedge", "chrome", None):
@@ -438,7 +458,6 @@ class LogbookAutomator:
                 return p.chromium.launch(
                     channel=channel,
                     headless=self.config.headless,
-                    slow_mo=self.config.slow_mo,
                 )
             except Exception as e:
                 error = e
@@ -466,12 +485,37 @@ class LogbookAutomator:
                 self._log_cb("❌ Login failed: Could not reach portal.")
             return False
 
+    def _activity_row(self, page):
+        """Rows whose No and Tahun Semester cells each equal the configured value."""
+
+        def whole_cell(value: str) -> re.Pattern[str]:
+            words = r"\s+".join(map(re.escape, value.split()))
+            return re.compile(rf"^\s*{words}\s*$", re.IGNORECASE)
+
+        return (
+            page.get_by_role("row")
+            .filter(has=page.locator("td:first-child", has_text=whole_cell(self.config.row_number)))
+            .filter(has=page.locator("td", has_text=whole_cell(self.config.semester)))
+        )
+
     def _navigate_to_form(self, page) -> bool:
         self._log_cb("Navigating to logbook form...")
         try:
+            self._pause()
             page.goto(self.PORTAL_AKTIVITAS)
-            row_matcher = f"{self.config.row_number} {self.config.semester}"
-            page.get_by_role("row", name=row_matcher).get_by_role("link").nth(2).click()
+            activity_url = page.url
+            row = self._activity_row(page)
+            try:
+                row.wait_for()  # strict: raises unless exactly one row matches
+            except PlaywrightError as e:
+                self._log_cb(
+                    f"❌ Harus ada tepat satu aktivitas dengan No '{self.config.row_number}' "
+                    f"dan Tahun Semester '{self.config.semester}': {e}"
+                )
+                return False
+            self._pause()
+            row.get_by_role("link").nth(2).click()
+            page.wait_for_url(lambda url: url != activity_url)
             self._logbook_url = page.url
             if not self._open_form(page):
                 return False
@@ -588,6 +632,18 @@ class LogbookAutomator:
                 return False, msg
             page.locator("#File").set_input_files(str(resolved_file))
 
+            # The date/time pickers may rewrite typed text; never save a wrong value.
+            for label, key in (
+                ("Tanggal", "tanggal"),
+                ("Waktu Mulai", "mulai"),
+                ("Waktu Selesai", "selesai"),
+            ):
+                actual = page.get_by_placeholder(label).input_value()
+                if not same_numbers(actual, row[key]):
+                    msg = f"{label} di form berisi '{actual}', seharusnya '{row[key]}'"
+                    self._log_cb(f"❌ {msg}")
+                    return False, msg
+
             return True, ""
 
         except Exception as e:
@@ -608,7 +664,7 @@ if __name__ == "__main__":
         semester="2026/2027 Semester Genap",
         csv_path="data.csv",
         headless=True,
-        slow_mo=123,
+        save_delay=123,
     )
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         cfg.save_to_file(f.name)
@@ -616,6 +672,14 @@ if __name__ == "__main__":
 
     assert loaded == LogbookConfig(**{**asdict(cfg), "password": ""})
     assert loaded.password == "", "password must never be persisted"
+
+    # Configs saved by older versions still carry slow_mo.
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump({"username": "alice", "slow_mo": 200}, f)
+    assert LogbookConfig.load_from_file(f.name) == LogbookConfig(username="alice")
+
+    assert same_numbers("01/09/2026", "1-9-2026") and same_numbers("09:00", "9:00")
+    assert not same_numbers("", "09:00") and not same_numbers("09:00", "17:00")
 
     assert split_dosen(" A, S.P., M.Si. ; B, Ph.D.;") == ["A, S.P., M.Si.", "B, Ph.D."]
     assert split_dosen(" ; ") == []
@@ -702,10 +766,14 @@ if __name__ == "__main__":
             self._save_results = list(save_results or [])
             self._stop_on = stop_on
             self._call_idx = 0
+            self.pauses = 0
             self.attempted_rows: list[str] = []
 
         def _launch_browser(self, p):
             return _FakeBrowser()
+
+        def _pause(self) -> None:
+            self.pauses += 1
 
         def _login(self, page) -> bool:
             return self._login_ok
@@ -773,7 +841,14 @@ if __name__ == "__main__":
                 writer.writeheader()
                 writer.writerows(sample_rows)
 
-            test_cfg = LogbookConfig(username="u", password="p", csv_path=str(csv_file))
+            test_cfg = LogbookConfig(
+                username="u",
+                password="p",
+                row_number="1",
+                semester="2026/2027 Semester Genap",
+                csv_path=str(csv_file),
+                save_delay=0,
+            )
 
             # 1) _fill_entry failure records fill_failed, continues, and returns False.
             seen_events: list[EntryOutcome] = []
@@ -792,6 +867,7 @@ if __name__ == "__main__":
             ]
             assert a1.last_summary.outcomes[1].error == "File tidak ditemukan"
             assert len(seen_events) == 4
+            assert a1.pauses == 2, "pause only after a save that has an entry after it"
 
             # 2) _save_entry failure records save_failed + unprocessed for remaining rows.
             a2 = _FakeAutomator(
@@ -845,5 +921,35 @@ if __name__ == "__main__":
             assert a5.last_summary.outcomes == []
     finally:
         sync_playwright = orig_sync_playwright  # type: ignore[assignment]
+
+    # Blank Row Number or Semester must stop the run before any browser opens.
+    for no, sem in (("", ""), ("27", " "), ("", "2026/2027 Semester Genap")):
+        blank = LogbookAutomator(LogbookConfig(row_number=no, semester=sem), entries=[(0, {})])
+        assert not blank.run()
+        assert "wajib diisi" in blank.last_summary.abort_reason
+
+    # Activity row matching: whole cells only, never substrings of the row.
+    genap, ganjil = "2026/2027 Semester Genap", "2025/2026 Semester Ganjil"
+    with sync_playwright() as p:
+        page = LogbookAutomator(LogbookConfig(headless=True))._launch_browser(p).new_page()
+        page.set_content(
+            "<table><tr><th>No</th><th>Tahun Semester</th></tr>"
+            + "".join(
+                f"<tr><td> {no} </td><td>{sem}</td><td>27</td></tr>"
+                for no, sem in ((11, genap), (4, genap), (2, ganjil), (1, genap), (5, genap), (5, genap))
+            )
+            + "</table>"
+        )
+        for no, sem, expected in (
+            ("1", genap, 1),
+            ("1", genap.lower(), 1),
+            ("11", genap, 1),
+            ("27", genap, 0),
+            ("1", ganjil, 0),
+            ("1", "2026/2027", 0),
+            ("5", genap, 2),
+        ):
+            matcher = LogbookAutomator(LogbookConfig(row_number=no, semester=sem))
+            assert matcher._activity_row(page).count() == expected, (no, sem)
 
     print("self-check OK: config round-trip, CSV parsing & outcome tracking verified")

@@ -472,7 +472,7 @@ class AppController(QObject):
     semester = _config_prop(str, "semester", configChanged)
     csvPath = _config_prop(str, "csv_path", configChanged)
     headless = _config_prop(bool, "headless", configChanged)
-    slowMo = _config_prop(int, "slow_mo", configChanged)
+    saveDelay = _config_prop(int, "save_delay", configChanged)
 
     def __init__(self) -> None:
         super().__init__()
@@ -734,6 +734,9 @@ class AppController(QObject):
         if not config.username or not config.password:
             self._log("⚠ Username dan password wajib diisi.")
             return
+        if not config.row_number or not config.semester:
+            self._log("⚠ Row Number dan Semester wajib diisi.")
+            return
 
         if self._has_unsaved_changes:
             reply = QMessageBox.question(
@@ -768,6 +771,9 @@ class AppController(QObject):
         config = self._gather_config()
         if not config.username or not config.password:
             self._log("⚠ Username dan password wajib diisi.")
+            return
+        if not config.row_number or not config.semester:
+            self._log("⚠ Row Number dan Semester wajib diisi.")
             return
 
         self._launch_worker(

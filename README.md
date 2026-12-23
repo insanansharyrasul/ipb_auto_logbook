@@ -52,7 +52,7 @@
 - **Isolated & Secure UI.** The Chrome Extension uses a *Shadow DOM* so that the floating automation panel doesn't interfere with the layout of the IPB student portal, and all credentials are kept secure locally inside your browser.
 - **Robust CSV Parsing.** Powered by the *PapaParse* library in the extension for flexible parsing that tolerates trailing spaces, empty lines, and special characters.
 - **Persistent Memory.** Uses *IndexedDB* in the browser extension to safely store proof files across redirects and page loads.
-- **Headless & Slow Mo Options.** Fine-tune execution speed and choose to show or hide the browser window when using the Python version.
+- **Headless & Save Delay Options.** Set the pause between saves and choose to show or hide the browser window when using the Python version.
 
 ---
 
@@ -223,7 +223,7 @@ Use the following guidelines to enter configurations so the automator can find t
 | **Semester**           | Indicated in the `Tahun Semester` column of the main Activities table. Must be written exactly as is.                         | `"2026/2027 Semester Genap"`         |
 
 > [!IMPORTANT]
-> The automation system combines the `Row Number` and `Semester` values (format: `"<Row Number> <Semester>"`) to identify and click the correct activity row on the portal table.
+> Both `Row Number` and `Semester` are required. The automation only opens an activity when exactly one row matches both values in full: `Row Number` against the `No` cell and `Semester` against the `Tahun Semester` cell.
 
 ---
 
