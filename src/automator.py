@@ -495,7 +495,7 @@ class LogbookAutomator:
         return (
             page.get_by_role("row")
             .filter(has=page.locator("td:first-child", has_text=whole_cell(self.config.row_number)))
-            .filter(has=page.locator("td", has_text=whole_cell(self.config.semester)))
+            .filter(has=page.locator("td:nth-child(2)", has_text=whole_cell(self.config.semester)))
         )
 
     def _navigate_to_form(self, page) -> bool:
@@ -928,18 +928,36 @@ if __name__ == "__main__":
         assert not blank.run()
         assert "wajib diisi" in blank.last_summary.abort_reason
 
-    # Activity row matching: whole cells only, never substrings of the row.
+    # Match whole cells in the No and Tahun Semester columns only.
     genap, ganjil = "2026/2027 Semester Genap", "2025/2026 Semester Ganjil"
+    selection_errors: list[str] = []
     with sync_playwright() as p:
         page = LogbookAutomator(LogbookConfig(headless=True))._launch_browser(p).new_page()
-        page.set_content(
-            "<table><tr><th>No</th><th>Tahun Semester</th></tr>"
-            + "".join(
-                f"<tr><td> {no} </td><td>{sem}</td><td>27</td></tr>"
-                for no, sem in ((11, genap), (4, genap), (2, ganjil), (1, genap), (5, genap), (5, genap))
-            )
-            + "</table>"
+        activity_rows = "".join(
+            f"""<tr>
+              <td class="text-center"> {no} </td><td>{sem}</td><td>Magang</td><td>Non-Kompetisi</td>
+              <td><a href="JavaScript:void(0)">Komunikasi</a></td>
+              <td>01 Sep - 30 Sep 2026</td><td>27</td><td>Aktif</td><td>A</td>
+              <td><div class="btn-group">
+                <a href="#" title="Detail"><i class="fa fa-eye"></i></a>
+                <a href="/Kegiatan/LogAktivitasKampusMerdeka/Index/{no}" title="Log"><i class="fa fa-list"></i></a>
+                <a href="#" title="Ubah"><i class="fa fa-edit"></i></a>
+                <a title="Finalisasi"></a><a title="Hapus"></a>
+              </div></td>
+            </tr>""" for no, sem in ((11, genap), (4, genap), (2, ganjil), (1, genap), (5, genap), (5, genap))
         )
+        page.set_content(f"""<table class="table table-striped">
+              <thead><tr><th>No</th><th>Tahun Semester</th><th>Nama Kegiatan</th>
+                <th>Kelompok Kegiatan</th><th>Soft Skill</th><th>Waktu Kegiatan</th>
+                <th>Jam Kegiatan</th><th>Status</th><th>Nilai Kegiatan</th><th>Aksi</th>
+              </tr></thead><tbody>{activity_rows}</tbody>
+            </table>
+            <h4>Aktivitas yang Ditolak dan Dihapus</h4>
+            <table class="table table-striped">
+              <thead><tr><th>No</th><th>Tahun Semester</th><th>Nama Kegiatan</th>
+                <th>Kelompok Kegiatan</th><th>Waktu Kegiatan</th><th>Jam Kegiatan</th>
+                <th>Dokumen</th><th>Catatan</th></tr></thead><tbody></tbody>
+            </table>""")
         for no, sem, expected in (
             ("1", genap, 1),
             ("1", genap.lower(), 1),
@@ -948,8 +966,16 @@ if __name__ == "__main__":
             ("1", ganjil, 0),
             ("1", "2026/2027", 0),
             ("5", genap, 2),
+            ("4", genap, 1),
+            ("4", "4", 0),
+            ("4", "27", 0),
+            ("4", "Magang", 0),
         ):
             matcher = LogbookAutomator(LogbookConfig(row_number=no, semester=sem))
-            assert matcher._activity_row(page).count() == expected, (no, sem)
+            count = matcher._activity_row(page).count()
+            if count != expected:
+                selection_errors.append(f"{no} / {sem}: expected {expected} matches, got {count}")
+
+    assert not selection_errors, "\n" + "\n".join(selection_errors)
 
     print("self-check OK: config round-trip, CSV parsing & outcome tracking verified")
