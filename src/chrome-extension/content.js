@@ -200,6 +200,234 @@ function injectUI() {
       background: #e2e8f0;
       color: #0f172a;
     }
+
+    /* Tab Bar */
+    .tab-bar {
+      display: flex;
+      background: #f8fafc;
+      border-bottom: 1px solid #cbd5e1;
+      padding: 0 12px;
+      gap: 4px;
+    }
+
+    .tab-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 10px 8px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .tab-btn:hover {
+      color: #003882;
+    }
+
+    .tab-btn.active {
+      color: #003882;
+      border-bottom-color: #003882;
+    }
+
+    .tab-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .tab-pane.hidden {
+      display: none;
+    }
+
+    /* Delete Tab UI */
+    .delete-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11px;
+      color: #475569;
+    }
+
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #334155;
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    .meta-pill.warn {
+      background: #fef3c7;
+      color: #b45309;
+    }
+
+    .delete-toolbar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn-sm {
+      padding: 5px 8px;
+      font-size: 11px;
+      border-radius: 5px;
+      flex: initial;
+    }
+
+    .btn-danger-solid {
+      background: #dc2626;
+      color: #ffffff;
+    }
+
+    .btn-danger-solid:hover {
+      background: #b91c1c;
+    }
+
+    .delete-list {
+      max-height: 215px;
+      overflow-y: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #f8fafc;
+    }
+
+    .delete-empty {
+      padding: 18px 12px;
+      text-align: center;
+      font-size: 12px;
+      color: #64748b;
+      line-height: 1.5;
+    }
+
+    .delete-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px 10px;
+      border-bottom: 1px solid #e2e8f0;
+      background: #ffffff;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .delete-item:last-child {
+      border-bottom: none;
+    }
+
+    .delete-item:hover {
+      background: #f8fafc;
+    }
+
+    .delete-item.selected {
+      background: #fef2f2;
+    }
+
+    .delete-item.locked {
+      opacity: 0.55;
+      cursor: not-allowed;
+      background: #f8fafc;
+    }
+
+    .delete-item input[type="checkbox"] {
+      margin-top: 2px;
+      accent-color: #dc2626;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .delete-item-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .delete-item-top {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #0f172a;
+    }
+
+    .delete-item-no {
+      color: #003882;
+      flex-shrink: 0;
+    }
+
+    .delete-item-date {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+
+    .delete-item-desc {
+      font-size: 11px;
+      color: #334155;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .delete-item-sub {
+      font-size: 10px;
+      color: #64748b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .badge-dup {
+      background: #fef3c7;
+      color: #b45309;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    .badge-locked {
+      background: #e2e8f0;
+      color: #475569;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    .status-banner.deleting {
+      background: #fef2f2;
+      border-color: rgba(220, 38, 38, 0.25);
+      color: #991b1b;
+    }
+
+    .deleting .pulse-dot {
+      background-color: #dc2626;
+      animation: pulse-danger 1.5s infinite;
+    }
+
+    @keyframes pulse-danger {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+    }
     
     /* Content Area */
     .content {
@@ -491,8 +719,14 @@ function injectUI() {
         </svg>
       </button>
     </div>
+
+    <div class="tab-bar">
+      <button class="tab-btn active" id="tab-btn-fill" data-tab="fill">📝 Isi Logbook</button>
+      <button class="tab-btn" id="tab-btn-delete" data-tab="delete">🗑 Hapus Log</button>
+    </div>
     
     <div class="content">
+      <div class="tab-pane" id="tab-fill">
       <div class="status-banner" id="status-banner">
         <div class="pulse-dot"></div>
         <div class="status-banner-text" id="status-text">Siap melakukan otomasi. Unggah berkas CSV & berkas bukti untuk memulai.</div>
@@ -545,6 +779,43 @@ function injectUI() {
         <button class="btn btn-primary" id="start-btn" disabled>▶ Mulai Pengisian</button>
         <button class="btn btn-secondary" id="reset-btn">Atur Ulang</button>
       </div>
+      </div>
+
+      <div class="tab-pane hidden" id="tab-delete">
+        <div class="status-banner" id="delete-status-banner">
+          <div class="pulse-dot"></div>
+          <div class="status-banner-text" id="delete-status-text">Buka halaman daftar logbook untuk memilih entri yang ingin dihapus.</div>
+        </div>
+
+        <div class="delete-meta" id="delete-meta">
+          <span class="meta-pill" id="delete-total-pill">0 log ditemukan</span>
+          <span class="meta-pill warn" id="delete-dup-pill" style="display:none">0 duplikat</span>
+        </div>
+
+        <div class="form-group">
+          <input type="text" id="delete-search" placeholder="Filter tanggal, keterangan, lokasi, atau dosen..." />
+        </div>
+
+        <div class="delete-toolbar">
+          <button class="btn btn-secondary btn-sm" id="delete-select-all-btn">Pilih Semua</button>
+          <button class="btn btn-link btn-sm" id="delete-select-dup-btn" disabled>Pilih Duplikat (0)</button>
+          <button class="btn btn-secondary btn-sm" id="delete-deselect-btn">Batal Pilih</button>
+          <button class="btn btn-secondary btn-sm" id="delete-refresh-btn" title="Muat ulang daftar dari tabel halaman">↻</button>
+        </div>
+
+        <div class="delete-list" id="delete-list">
+          <div class="delete-empty">Belum ada data logbook terdeteksi di halaman ini.</div>
+        </div>
+
+        <div class="btn-row" id="delete-action-row">
+          <button class="btn btn-danger-solid" id="delete-selected-btn" disabled>🗑 Hapus Terpilih (0)</button>
+          <button class="btn btn-danger" id="delete-all-btn" disabled>⚠ Hapus Semua (0)</button>
+        </div>
+
+        <div class="btn-row" id="delete-stop-row" style="display:none">
+          <button class="btn btn-danger-solid" id="delete-stop-btn">⏸ Hentikan Penghapusan</button>
+        </div>
+      </div>
     </div>
     
     <div class="footer">
@@ -558,12 +829,30 @@ function injectUI() {
 
   // Wire up UI toggles
   fab.addEventListener('click', () => {
+    const willShow = !panel.classList.contains('show');
     panel.classList.toggle('show');
+    if (willShow && activeTab === 'delete' && window.IPBLogbookDelete) {
+      window.IPBLogbookDelete.refreshTable();
+    }
   });
 
   shadowRoot.getElementById('close-panel-btn').addEventListener('click', () => {
     panel.classList.remove('show');
   });
+
+  // Tab switching & Delete Manager initialization
+  shadowRoot.getElementById('tab-btn-fill').addEventListener('click', () => switchTab('fill'));
+  shadowRoot.getElementById('tab-btn-delete').addEventListener('click', () => switchTab('delete'));
+
+  if (window.IPBLogbookDelete) {
+    window.IPBLogbookDelete.init(shadowRoot, {
+      getPageType,
+      onActivateDeleteTab: () => {
+        switchTab('delete');
+        panel.classList.add('show');
+      },
+    });
+  }
 
   // Bind input elements, buttons and file pickers
   const csvBtn = shadowRoot.getElementById('csv-btn');
@@ -654,7 +943,11 @@ function injectUI() {
 
   // Start Button Event
   startBtn.addEventListener('click', () => {
-    chrome.storage.local.get(['automatorActive'], (res) => {
+    chrome.storage.local.get(['automatorActive', 'deleteState'], (res) => {
+      if (res.deleteState && res.deleteState.active) {
+        updateStatusText('⚠️ Hentikan proses Hapus Log terlebih dahulu sebelum memulai pengisian.');
+        return;
+      }
       if (res.automatorActive) {
         // Stop Automation
         chrome.storage.local.set({ automatorActive: false }, () => {
@@ -692,6 +985,7 @@ function injectUI() {
           startBtn.disabled = true;
           startBtn.textContent = '▶ Mulai Pengisian';
           setAutomatingUI(false);
+          if (window.IPBLogbookDelete) window.IPBLogbookDelete.reset();
           updateStatusText('Siap melakukan otomasi. Unggah berkas CSV & berkas bukti untuk memulai.');
         });
       });
@@ -700,7 +994,7 @@ function injectUI() {
 
   // Restore State on Load
   chrome.storage.local.get([
-    'dosen', 'rowNumber', 'semester', 'queue', 'currentIndex', 'automatorActive', 'csvFileName'
+    'dosen', 'rowNumber', 'semester', 'queue', 'currentIndex', 'automatorActive', 'csvFileName', 'deleteState'
   ], (res) => {
     if (res.dosen) dosenInput.value = res.dosen;
     if (res.rowNumber) rowInput.value = res.rowNumber;
@@ -732,7 +1026,9 @@ function injectUI() {
 
     checkReadyState();
 
-    if (res.automatorActive) {
+    const resumedDelete = window.IPBLogbookDelete && window.IPBLogbookDelete.resumeIfActive(res.deleteState);
+    if (!resumedDelete && res.automatorActive) {
+      switchTab('fill');
       setAutomatingUI(true);
       panel.classList.add('show');
       runAutomationStep();
@@ -1076,6 +1372,22 @@ async function runAutomationStep() {
       halt('Silakan buka halaman Aktivitas MBKM atau Logbook Portal Mahasiswa IPB untuk memulai otomasi.');
     }
   });
+}
+
+let activeTab = 'fill';
+
+function switchTab(tab) {
+  activeTab = tab === 'delete' ? 'delete' : 'fill';
+  if (!shadowRoot) return;
+
+  shadowRoot.getElementById('tab-fill').classList.toggle('hidden', activeTab !== 'fill');
+  shadowRoot.getElementById('tab-delete').classList.toggle('hidden', activeTab !== 'delete');
+  shadowRoot.getElementById('tab-btn-fill').classList.toggle('active', activeTab === 'fill');
+  shadowRoot.getElementById('tab-btn-delete').classList.toggle('active', activeTab === 'delete');
+
+  if (activeTab === 'delete' && window.IPBLogbookDelete) {
+    window.IPBLogbookDelete.refreshTable();
+  }
 }
 
 // Initialize on page load

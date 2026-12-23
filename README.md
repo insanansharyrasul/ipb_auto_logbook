@@ -169,6 +169,7 @@ If you don't want to install Python or Playwright on your computer, you can run 
 6. Click the floating document icon (📄) in the **top-right corner** of the page to open the control panel. (Refresh/reload the tab if the icon does not appear).
 7. Set the Dosen, Row Number, and Semester parameters, upload your logbook CSV file, and choose your proof files.
 8. Press **Mulai Pengisian**. The extension will automatically open the modal form, fill in fields, upload attachments, submit each entry, and loop through the queue in real-time.
+9. *(Optional)* To remove incorrect or duplicate entries already submitted on the portal, open the **Hapus Log** tab on the logbook list page. You can filter entries, select specific rows or detected duplicates, or delete all deletable rows in batch.
 
 ---
 
@@ -250,7 +251,9 @@ ipb_auto_logbook/
 │   ├── automator.py        # Core Playwright automation engine
 │   ├── chrome-extension/   # Chrome Extension source code (Manifest V3)
 │   │   ├── manifest.json   # Chrome Extension configuration
-│   │   ├── content.js      # Shadow DOM floating UI & automation script
+│   │   ├── content.js      # Shadow DOM floating UI & auto-fill script
+│   │   ├── delete-manager.js # Batch delete manager & SweetAlert2 handler
+│   │   ├── page-bridge.js  # MAIN-world bridge for portal Delete() calls
 │   │   ├── papaparse.min.js# Third-party CSV parser
 │   │   ├── popup.html      # Companion extension popup
 │   │   └── popup.js        # Logic for the companion popup
