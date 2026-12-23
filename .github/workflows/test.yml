@@ -1,0 +1,38 @@
+name: Test Pull Requests
+
+on:
+  pull_request:
+  workflow_dispatch: {}   # or run manually from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04  # Playwright 1.57 does not support 26.04 (ubuntu-latest)
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Check version numbers
+        run: python tests/check_version.py
+
+      # Later checks still run after a failure, so one run shows every problem.
+      - name: Check the automation core
+        if: ${{ !cancelled() }}
+        run: python -m src.automator
+
+      - name: Check the Chrome extension
+        if: ${{ !cancelled() }}
+        run: python tests/check_extension.py
