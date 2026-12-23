@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "IPB Auto Logbook Companion",
-  "version": "1.0.0",
+  "version": "3.5.0",
   "description": "Helper to auto-fill logbook entries on the IPB Student Portal directly from your browser.",
   "permissions": [
     "storage"

@@ -826,7 +826,7 @@ function injectUI() {
     </div>
 
     <div class="footer">
-      IPB Auto Logbook Companion v3.4.1
+      IPB Auto Logbook Companion v${chrome.runtime.getManifest().version}
     </div>
   `;
 
