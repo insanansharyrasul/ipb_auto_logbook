@@ -17,18 +17,31 @@
 
 ## Table of Contents
 
-- [Key Features](#key-features)
-- [Quick Start (No Python Needed)](#quick-start-no-python-needed)
-- [Run from Source (Contributors)](#run-from-source-contributors)
-- [Usage](#usage)
-  - [Option 1: Desktop GUI (Recommended)](#option-1-desktop-gui-recommended)
-  - [Option 2: Chrome Extension (Recommended)](#option-2-chrome-extension-recommended)
-  - [Option 3: Command Line Interface (CLI)](#option-3-command-line-interface-cli)
-- [Configuration Guide](#configuration-guide)
-- [CSV Format](#csv-format)
-- [Project Structure](#project-structure)
-- [Maintainers &amp; Contributors](#maintainers--contributors)
-- [License](#license)
+- [IPB Auto Logbook](#ipb-auto-logbook)
+  - [Table of Contents](#table-of-contents)
+  - [Key Features](#key-features)
+  - [Quick Start (No Python Needed)](#quick-start-no-python-needed)
+  - [Run from Source (Contributors)](#run-from-source-contributors)
+    - [Prerequisites](#prerequisites)
+    - [Step 1: Clone the Repository](#step-1-clone-the-repository)
+    - [Step 2: Install Dependencies](#step-2-install-dependencies)
+      - [Method A: Standard Python (venv + pip)](#method-a-standard-python-venv--pip)
+      - [Method B: Using `uv` Package Manager (Fast Alternative)](#method-b-using-uv-package-manager-fast-alternative)
+  - [Usage](#usage)
+    - [Option 1: Desktop GUI (Recommended)](#option-1-desktop-gui-recommended)
+      - [Using Standard Python (ensure Virtual Environment is active):](#using-standard-python-ensure-virtual-environment-is-active)
+      - [Using `uv`:](#using-uv)
+    - [Option 2: Chrome Extension (Recommended)](#option-2-chrome-extension-recommended)
+    - [Option 3: Command Line Interface (CLI)](#option-3-command-line-interface-cli)
+      - [Using Standard Python (ensure Virtual Environment is active):](#using-standard-python-ensure-virtual-environment-is-active-1)
+      - [Using `uv`:](#using-uv-1)
+  - [Configuration Guide](#configuration-guide)
+  - [CSV Format](#csv-format)
+  - [Project Structure](#project-structure)
+  - [Maintainers \& Contributors](#maintainers--contributors)
+    - [Project Founder](#project-founder)
+    - [Contributors](#contributors)
+  - [License](#license)
 
 ---
 
@@ -278,6 +291,7 @@ ipb_auto_logbook/
 * **Rafif Farras** - [@Raphcel](https://github.com/Raphcel)
 * **Raihan Putra Kirana** - [@raihanpka](https://github.com/raihanpka)
 * **Walid Nadirul Ahnaf** - [@walidan-nadilaw](https://github.com/walidan-nadilaw)
+* **Naufal Akmal Rizqulloh** - [@naufalarizq](https://github.com/naufalarizq)
 
 ---
 

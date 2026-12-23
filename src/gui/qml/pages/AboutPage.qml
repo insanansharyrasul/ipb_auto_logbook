@@ -58,7 +58,8 @@ Item {
                         "Aghnat Hasya Sayyidina (https://github.com/AghnatHs)",
                         "Rafif Farras (https://github.com/Raphcel)",
                         "Raihan Putra Kirana (https://github.com/raihanpka)",
-                        "Walid Nadirul Ahnaf (https://github.com/walidan-nadilaw)"
+                        "Walid Nadirul Ahnaf (https://github.com/walidan-nadilaw)",
+                        "Naufal Akmal Rizqulloh (https://github.com/naufalarizq)"
                     ]
 
                     Text {

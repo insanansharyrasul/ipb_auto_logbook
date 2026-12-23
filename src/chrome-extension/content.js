@@ -72,11 +72,11 @@ function getPageType() {
     }
     return 'log_list';
   }
-  
+
   if (url.includes('AktivitasKampusMerdeka')) {
     return 'aktivitas';
   }
-  
+
   // Safe fallback if we see the Tanggal input
   if (hasDateInput()) {
     return 'form';
@@ -103,7 +103,7 @@ function injectUI() {
       font-size: 14px;
       color: #334155;
     }
-    
+
     /* FAB (Floating Action Button) - IPB Blue Theme */
     .fab {
       position: fixed;
@@ -122,12 +122,12 @@ function injectUI() {
       transition: all 0.2s ease-in-out;
       border: 1px solid rgba(255, 255, 255, 0.1);
     }
-    
+
     .fab:hover {
       background: #002659;
       transform: scale(1.05);
     }
-    
+
     .fab svg {
       width: 24px;
       height: 24px;
@@ -137,7 +137,7 @@ function injectUI() {
       stroke-linecap: round;
       stroke-linejoin: round;
     }
-    
+
     /* Main Panel Card - Minimalist White Theme */
     .panel {
       position: fixed;
@@ -159,13 +159,13 @@ function injectUI() {
       opacity: 0;
       pointer-events: none;
     }
-    
+
     .panel.show {
       transform: scale(1);
       opacity: 1;
       pointer-events: auto;
     }
-    
+
     /* Header - IPB Colors */
     .header {
       padding: 14px 20px;
@@ -175,14 +175,14 @@ function injectUI() {
       align-items: center;
       justify-content: space-between;
     }
-    
+
     .title {
       font-weight: 700;
       font-size: 15px;
       color: #003882;
       margin: 0;
     }
-    
+
     .close-btn {
       background: transparent;
       border: none;
@@ -195,7 +195,7 @@ function injectUI() {
       border-radius: 50%;
       transition: all 0.2s;
     }
-    
+
     .close-btn:hover {
       background: #e2e8f0;
       color: #0f172a;
@@ -428,7 +428,7 @@ function injectUI() {
       70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
       100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
     }
-    
+
     /* Content Area */
     .content {
       padding: 20px;
@@ -439,7 +439,7 @@ function injectUI() {
       gap: 14px;
       background: #ffffff;
     }
-    
+
     .section-title {
       font-size: 11px;
       text-transform: uppercase;
@@ -450,19 +450,19 @@ function injectUI() {
       border-bottom: 1px solid #f1f5f9;
       padding-bottom: 4px;
     }
-    
+
     .form-group {
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
-    
+
     .form-group label {
       font-size: 12px;
       font-weight: 600;
       color: #475569;
     }
-    
+
     input[type="text"], input[type="password"], input[type="file"] {
       background: #ffffff;
       border: 1px solid #cbd5e1;
@@ -473,14 +473,14 @@ function injectUI() {
       font-size: 13px;
       transition: all 0.2s;
     }
-    
+
     input[type="text"]:focus, input[type="password"]:focus {
       outline: none;
       border-color: #003882;
       background: #ffffff;
       box-shadow: 0 0 0 2px rgba(0, 56, 130, 0.15);
     }
-    
+
     /* Custom File Input styling */
     .file-input-wrapper {
       position: relative;
@@ -488,7 +488,7 @@ function injectUI() {
       flex-direction: column;
       gap: 8px;
     }
-    
+
     .file-btn {
       background: #f8fafc;
       border: 1px dashed #cbd5e1;
@@ -501,20 +501,20 @@ function injectUI() {
       transition: all 0.2s;
       font-weight: 500;
     }
-    
+
     .file-btn:hover {
       background: rgba(0, 56, 130, 0.04);
       border-color: #003882;
       color: #003882;
     }
-    
+
     /* Control Buttons */
     .btn-row {
       display: flex;
       gap: 8px;
       margin-top: 5px;
     }
-    
+
     .btn {
       flex: 1;
       padding: 9px 14px;
@@ -530,53 +530,53 @@ function injectUI() {
       border: none;
       font-family: inherit;
     }
-    
+
     .btn-primary {
       background: #003882;
       color: #ffffff;
     }
-    
+
     .btn-primary:hover {
       background: #002659;
     }
-    
+
     .btn-danger {
       background: rgba(239, 68, 68, 0.08);
       color: #ef4444;
       border: 1px solid rgba(239, 68, 68, 0.2);
     }
-    
+
     .btn-danger:hover {
       background: rgba(239, 68, 68, 0.15);
     }
-    
+
     .btn-secondary {
       background: #f1f5f9;
       color: #334155;
       border: 1px solid #cbd5e1;
     }
-    
+
     .btn-secondary:hover {
       background: #e2e8f0;
     }
-    
+
     .btn-link {
       background: #fdf6e2;
       color: #b37700;
       border: 1px solid #f5e4b2;
     }
-    
+
     .btn-link:hover {
       background: #fbeed0;
     }
-    
+
     .btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
       transform: none !important;
       box-shadow: none !important;
     }
-    
+
     /* Queue Preview list */
     .queue-container {
       max-height: 120px;
@@ -585,7 +585,7 @@ function injectUI() {
       border-radius: 8px;
       background: #f8fafc;
     }
-    
+
     .queue-item {
       padding: 6px 10px;
       border-bottom: 1px solid #f1f5f9;
@@ -596,24 +596,24 @@ function injectUI() {
       gap: 10px;
       color: #334155;
     }
-    
+
     .queue-item:last-child {
       border-bottom: none;
     }
-    
+
     .queue-item-info {
       flex: 1;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    
+
     .queue-item-date {
       color: #64748b;
       margin-right: 4px;
       font-weight: 600;
     }
-    
+
     .status-badge {
       padding: 1px 5px;
       border-radius: 4px;
@@ -621,12 +621,12 @@ function injectUI() {
       font-weight: 700;
       text-transform: uppercase;
     }
-    
+
     .status-pending { background: #e2e8f0; color: #475569; }
     .status-filling { background: rgba(0, 76, 151, 0.1); color: #004c97; }
     .status-success { background: #d1fae5; color: #065f46; }
     .status-failed { background: #fee2e2; color: #991b1b; }
-    
+
     /* Status banner */
     .status-banner {
       background: rgba(0, 76, 151, 0.04);
@@ -640,35 +640,35 @@ function injectUI() {
       gap: 10px;
       color: #334155;
     }
-    
+
     .status-banner.running {
       background: #ecfdf5;
       border-color: rgba(16, 185, 129, 0.2);
       color: #065f46;
     }
-    
+
     .pulse-dot {
       width: 8px;
       height: 8px;
       background-color: #004c97;
       border-radius: 50%;
     }
-    
+
     .running .pulse-dot {
       background-color: #10b981;
       animation: pulse 1.5s infinite;
     }
-    
+
     @keyframes pulse {
       0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
       70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
       100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
     }
-    
+
     .status-banner-text {
       flex: 1;
     }
-    
+
     /* Small Footer */
     .footer {
       padding: 10px 20px;
@@ -678,7 +678,7 @@ function injectUI() {
       border-top: 1px solid #e2e8f0;
       background: #f8fafc;
     }
-    
+
     /* Scrollbar */
     ::-webkit-scrollbar {
       width: 6px;
@@ -724,22 +724,22 @@ function injectUI() {
       <button class="tab-btn active" id="tab-btn-fill" data-tab="fill">📝 Isi Logbook</button>
       <button class="tab-btn" id="tab-btn-delete" data-tab="delete">🗑 Hapus Log</button>
     </div>
-    
+
     <div class="content">
       <div class="tab-pane" id="tab-fill">
       <div class="status-banner" id="status-banner">
         <div class="pulse-dot"></div>
         <div class="status-banner-text" id="status-text">Siap melakukan otomasi. Unggah berkas CSV & berkas bukti untuk memulai.</div>
       </div>
-      
 
-      
+
+
       <div class="form-group">
         <div class="section-title">Parameter Logbook</div>
         <label for="dosen-input">Dosen Penggerak (pisahkan dengan ; jika lebih dari satu)</label>
         <input type="text" id="dosen-input" placeholder="Jeffrey Einstein, S.Komp., Ph.D." />
       </div>
-      
+
       <div class="btn-row">
         <div class="form-group" style="flex:1">
           <label for="row-input">Nomor Baris</label>
@@ -750,31 +750,31 @@ function injectUI() {
           <input type="text" id="semester-input" placeholder="2026/2027 Semester Genap" />
         </div>
       </div>
-      
+
       <div class="form-group">
         <div class="section-title">Sumber Data & Templat</div>
-        
+
         <div class="btn-row">
           <button class="btn btn-link" id="template-btn" style="flex:1">⬇ Unduh Template CSV</button>
         </div>
-        
+
         <div class="file-input-wrapper">
           <div class="file-btn" id="csv-btn">📁 Unggah Logbook (CSV)</div>
           <input type="file" id="csv-file" accept=".csv" style="display:none" />
         </div>
-        
+
         <div class="file-input-wrapper">
           <div class="file-btn" id="proof-btn">🖼 Pilih Berkas Bukti</div>
           <input type="file" id="proof-files" multiple accept="image/*,application/pdf" style="display:none" />
         </div>
         <div id="file-count" style="font-size:11px;color:#64748b;margin-top:-4px">0 berkas bukti tersimpan di memori</div>
       </div>
-      
+
       <div class="form-group" id="queue-section" style="display:none">
         <div class="section-title" id="queue-title">Antrean Logbook (0 baris)</div>
         <div class="queue-container" id="queue-list"></div>
       </div>
-      
+
       <div class="btn-row">
         <button class="btn btn-primary" id="start-btn" disabled>▶ Mulai Pengisian</button>
         <button class="btn btn-secondary" id="reset-btn">Atur Ulang</button>
@@ -817,9 +817,9 @@ function injectUI() {
         </div>
       </div>
     </div>
-    
+
     <div class="footer">
-      IPB Auto Logbook Companion v1.0.0
+      IPB Auto Logbook Companion v3.4.1
     </div>
   `;
 
