@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import os
 import sys
 import threading
 from dataclasses import asdict, dataclass, field
@@ -10,6 +11,11 @@ from pathlib import Path
 from typing import Callable, Literal, Optional
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
+
+# Frozen builds default Playwright to browsers inside the bundle (none are shipped);
+# an empty value restores the per-user cache. Must run before sync_playwright().
+if getattr(sys, "frozen", False):
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "")
 
 CSV_COLUMNS = ["tanggal", "mulai", "selesai", "keterangan", "file", "tipe", "lokasi", "berita", "dosen"]
 # "dosen" adds lecturers to the configured ones for that row only.
@@ -426,18 +432,19 @@ class LogbookAutomator:
     # ------------------------------------------------------------------
 
     def _launch_browser(self, p):
-        """Use the system Edge/Chrome instead of a bundled Chromium."""
-        for channel in ("msedge", "chrome"):
+        """Use the system Edge/Chrome, else Playwright's own Chromium."""
+        for channel in ("msedge", "chrome", None):
             try:
                 return p.chromium.launch(
                     channel=channel,
                     headless=self.config.headless,
                     slow_mo=self.config.slow_mo,
                 )
-            except Exception:
-                continue
+            except Exception as e:
+                error = e
         raise RuntimeError(
-            "No Microsoft Edge or Google Chrome found. Please install one of them."
+            "No usable browser found. Install Microsoft Edge or Google Chrome, "
+            f"or run `playwright install chromium`. Last error: {error}"
         )
 
     def _login(self, page) -> bool:
@@ -733,6 +740,28 @@ if __name__ == "__main__":
         }
         for i in range(1, 5)
     ]
+
+    # Browser fallback order: msedge, chrome, then bundled Chromium (channel=None).
+    class _FakeChromium:
+        def __init__(self, works):
+            self.works, self.tried = works, []
+            self.chromium = self
+
+        def launch(self, channel, **kwargs):
+            self.tried.append(channel)
+            if channel not in self.works:
+                raise Exception(f"missing {channel}")
+            return channel
+
+    launcher = LogbookAutomator(LogbookConfig())
+    fake = _FakeChromium(works=[None])
+    assert launcher._launch_browser(fake) is None
+    assert fake.tried == ["msedge", "chrome", None]
+    try:
+        launcher._launch_browser(_FakeChromium(works=[]))
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError as e:
+        assert "playwright install chromium" in str(e) and "missing None" in str(e)
 
     orig_sync_playwright = sync_playwright
     sync_playwright = lambda: _FakePlaywrightCtx()  # type: ignore[assignment]

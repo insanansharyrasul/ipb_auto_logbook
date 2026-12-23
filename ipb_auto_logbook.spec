@@ -2,8 +2,9 @@
 #
 # Run: pyinstaller ipb_auto_logbook.spec
 #
-# No Chromium is bundled: the app drives the user's system Edge/Chrome
-# (see LogbookAutomator._launch_browser). Only Playwright's own driver is collected.
+# No Chromium is bundled: the app drives the user's system Edge/Chrome, or a
+# Chromium from `playwright install chromium` (see LogbookAutomator._launch_browser).
+# Only Playwright's own driver is collected.
 
 from PyInstaller.utils.hooks import collect_all
 
