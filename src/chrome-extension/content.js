@@ -1160,6 +1160,13 @@ async function runAutomationStep() {
       return;
     }
 
+    const rowNum = (res.rowNumber || '').trim();
+    const semName = (res.semester || '').trim();
+    if (!rowNum || !semName) {
+      halt('⚠️ Nomor Baris dan Semester wajib diisi.');
+      return;
+    }
+
     const pageType = getPageType();
     const row = queue[idx];
 
@@ -1167,9 +1174,6 @@ async function runAutomationStep() {
       halt('⚠️ Silakan lakukan login secara manual di halaman ini terlebih dahulu.');
       return;
     } else if (pageType === 'aktivitas') {
-      const rowNum = (res.rowNumber && res.rowNumber.trim()) || "1";
-      const semName = (res.semester && res.semester.trim()) || "2025/2026 Semester Genap";
-
       updateStatusText(`[${idx + 1}/${queue.length}] Mencari baris nomor ${rowNum} untuk semester ${semName}...`);
 
       const rows = Array.from(document.querySelectorAll('table tr'));
@@ -1180,18 +1184,18 @@ async function runAutomationStep() {
         return;
       }
 
-      const targetRow = dataRows.find(r => {
-        const cells = Array.from(r.querySelectorAll('td'));
-        if (cells.length < 3) return false;
-
-        const cellNo = cells[0].textContent.trim();
-        const text = r.textContent || '';
-        const cleanText = text.replace(/\s+/g, ' ').toLowerCase();
-        const cleanSem = semName.replace(/\s+/g, ' ').toLowerCase();
-
-        return cellNo === rowNum && cleanText.includes(cleanSem);
+      const clean = s => s.trim().replace(/\s+/g, ' ').toLowerCase();
+      const matches = dataRows.filter(r => {
+        const cells = Array.from(r.querySelectorAll('td'), c => clean(c.textContent));
+        return cells.length >= 3 && cells[0] === clean(rowNum) && cells.includes(clean(semName));
       });
 
+      if (matches.length > 1) {
+        halt(`❌ Lebih dari satu baris cocok dengan No: "${rowNum}" & Semester: "${semName}".`);
+        return;
+      }
+
+      const targetRow = matches[0];
       if (targetRow) {
         const links = targetRow.querySelectorAll('a');
         if (links.length >= 3) {

@@ -223,7 +223,7 @@ Use the following guidelines to enter configurations so the automator can find t
 | **Semester**           | Indicated in the `Tahun Semester` column of the main Activities table. Must be written exactly as is.                         | `"2026/2027 Semester Genap"`         |
 
 > [!IMPORTANT]
-> The automation system combines the `Row Number` and `Semester` values (format: `"<Row Number> <Semester>"`) to identify and click the correct activity row on the portal table.
+> Both `Row Number` and `Semester` are required. The automation only opens an activity when exactly one row matches both values in full: `Row Number` against the `No` cell and `Semester` against the `Tahun Semester` cell.
 
 ---
 
