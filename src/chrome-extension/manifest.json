@@ -28,7 +28,18 @@
         "https://studentportal.ipb.ac.id/*"
       ],
       "js": [
+        "page-bridge.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://studentportal.ipb.ac.id/*"
+      ],
+      "js": [
         "papaparse.min.js",
+        "delete-manager.js",
         "content.js"
       ],
       "run_at": "document_end"
