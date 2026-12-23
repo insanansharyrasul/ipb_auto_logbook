@@ -8,7 +8,7 @@ import "../components"
 Item {
     id: page
 
-    readonly property var slowMoValues: [50, 100, 150, 200, 250, 300, 350, 400, 450, 500]
+    readonly property var saveDelayValues: [500, 1000, 2000, 3000, 5000]
 
     ScrollView {
         id: scroll
@@ -170,13 +170,17 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spaceLg
-                    FieldLabel { text: "Slow Mo (ms)" }
+                    FieldLabel {
+                        text: "Save Delay (s)"
+                        info: "Jeda setelah setiap Simpan dan saat navigasi awal.\n"
+                              + "Pengisian form tidak diberi jeda."
+                    }
                     AppComboBox {
                         Layout.fillWidth: true
                         indicatorLeft: true
-                        model: page.slowMoValues
-                        currentIndex: Math.max(0, page.slowMoValues.indexOf(Controller.slowMo))
-                        onActivated: Controller.slowMo = page.slowMoValues[currentIndex]
+                        model: page.saveDelayValues.map(ms => ms / 1000)
+                        currentIndex: Math.max(0, page.saveDelayValues.indexOf(Controller.saveDelay))
+                        onActivated: Controller.saveDelay = page.saveDelayValues[currentIndex]
                     }
                 }
             }

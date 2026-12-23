@@ -472,7 +472,7 @@ class AppController(QObject):
     semester = _config_prop(str, "semester", configChanged)
     csvPath = _config_prop(str, "csv_path", configChanged)
     headless = _config_prop(bool, "headless", configChanged)
-    slowMo = _config_prop(int, "slow_mo", configChanged)
+    saveDelay = _config_prop(int, "save_delay", configChanged)
 
     def __init__(self) -> None:
         super().__init__()

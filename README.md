@@ -52,7 +52,7 @@
 - **Isolated & Secure UI.** The Chrome Extension uses a *Shadow DOM* so that the floating automation panel doesn't interfere with the layout of the IPB student portal, and all credentials are kept secure locally inside your browser.
 - **Robust CSV Parsing.** Powered by the *PapaParse* library in the extension for flexible parsing that tolerates trailing spaces, empty lines, and special characters.
 - **Persistent Memory.** Uses *IndexedDB* in the browser extension to safely store proof files across redirects and page loads.
-- **Headless & Slow Mo Options.** Fine-tune execution speed and choose to show or hide the browser window when using the Python version.
+- **Headless & Save Delay Options.** Set the pause between saves and choose to show or hide the browser window when using the Python version.
 
 ---
 
