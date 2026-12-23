@@ -18,8 +18,9 @@
 ## Table of Contents
 
 - [Key Features](#key-features)
-- [Environment Setup](#environment-setup)
-- [Quick Start Guide](#quick-start-guide)
+- [Quick Start (No Python Needed)](#quick-start-no-python-needed)
+- [Run from Source (Contributors)](#run-from-source-contributors)
+- [Usage](#usage)
   - [Option 1: Desktop GUI (Recommended)](#option-1-desktop-gui-recommended)
   - [Option 2: Chrome Extension (Recommended)](#option-2-chrome-extension-recommended)
   - [Option 3: Command Line Interface (CLI)](#option-3-command-line-interface-cli)
@@ -42,7 +43,35 @@
 
 ---
 
-## Environment Setup
+## Quick Start (No Python Needed)
+
+Download the file for your system from the [latest release](https://github.com/insanansharyrasul/ipb_auto_logbook/releases/latest):
+
+| System           | File                                   |
+| :--------------- | :------------------------------------- |
+| Windows          | `IPB-Auto-Logbook-Windows.zip`         |
+| Linux            | `IPB-Auto-Logbook-Linux.tar.gz`        |
+| macOS            | `IPB-Auto-Logbook-macOS.zip`           |
+| Chrome Extension | `IPB-Auto-Logbook-Chrome-Extension.zip` |
+
+For the desktop app:
+
+1. Extract the archive into its own folder.
+2. Run `IPB-Auto-Logbook`.
+3. Fill in the **Config** tab, then start from the **Run** tab. A sample `data.csv` and `files/` folder are included.
+
+For the Chrome Extension, extract it and follow [Option 2](#option-2-chrome-extension-recommended), selecting the extracted folder.
+
+The desktop app uses Microsoft Edge or Google Chrome. If you have neither, install Playwright's Chromium (this one step needs Python):
+
+```bash
+pip install playwright==1.57.0
+playwright install chromium
+```
+
+---
+
+## Run from Source (Contributors)
 
 ### Prerequisites
 
@@ -62,7 +91,9 @@ cd ipb_auto_logbook
 
 ### Step 2: Install Dependencies
 
-Choose one of the installation methods below (Standard Python or using `uv`):
+Choose one of the installation methods below (Standard Python or using `uv`).
+
+The app uses Microsoft Edge or Google Chrome if installed. The `playwright install chromium` step is only needed if you have neither.
 
 #### Method A: Standard Python (venv + pip)
 
@@ -97,7 +128,7 @@ uv run playwright install chromium
 
 ---
 
-## Quick Start Guide
+## Usage
 
 ### Option 1: Desktop GUI (Recommended)
 
