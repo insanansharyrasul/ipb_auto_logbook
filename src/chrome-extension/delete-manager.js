@@ -720,6 +720,9 @@
     refreshTable,
     resumeIfActive,
     reset,
+    scanPortalLogRows,
+    getVisibleSwal2Popup,
+    inspectSwal2Popup,
     // Exposed for unit testing / diagnostics
     _internals: {
       scanPortalLogRows,

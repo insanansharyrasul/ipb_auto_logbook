@@ -181,7 +181,7 @@ If you don't want to install Python or Playwright on your computer, you can run 
 5. Open the IPB Student Portal in Chrome and navigate to the **Aktivitas Kampus Merdeka** page: `https://studentportal.ipb.ac.id/Kegiatan/AktivitasKampusMerdeka`.
 6. Click the floating document icon (📄) in the **top-right corner** of the page to open the control panel. (Refresh/reload the tab if the icon does not appear).
 7. Set the Dosen, Row Number, and Semester parameters, upload your logbook CSV file, and choose your proof files.
-8. Press **Mulai Pengisian**. The extension will automatically open the modal form, fill in fields, upload attachments, submit each entry, and loop through the queue in real-time.
+8. Press **Mulai Pengisian**. The extension will automatically open the modal form, fill in fields, upload attachments, submit each entry, and loop through the queue in real-time. It moves to the next entry only after the new row appears in the portal's log list. If a save can't be confirmed, it stops; check the portal, then press **Mulai Pengisian** again to continue.
 9. *(Optional)* To remove incorrect or duplicate entries already submitted on the portal, open the **Hapus Log** tab on the logbook list page. You can filter entries, select specific rows or detected duplicates, or delete all deletable rows in batch.
 
 ---
