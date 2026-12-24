@@ -6,6 +6,12 @@ TextField {
     id: root
 
     property bool compact: false
+    property bool touched: false
+    property string errorText: ""
+    property bool showError: touched
+    readonly property bool invalid: showError && errorText !== ""
+
+    onEditingFinished: touched = true
 
     implicitHeight: compact ? 34 : Theme.controlHeight
     leftPadding: Theme.spaceMd
@@ -20,8 +26,8 @@ TextField {
         radius: root.compact ? Theme.radiusXs : Theme.radiusSm
         color: root.readOnly ? Theme.navBackground : Theme.surface
         border.width: 1
-        border.color: root.activeFocus
-                      ? Theme.accent
-                      : (root.hovered ? Theme.borderStrong : Theme.border)
+        border.color: root.invalid ? Theme.danger
+                      : root.activeFocus ? Theme.accent
+                      : root.hovered ? Theme.borderStrong : Theme.border
     }
 }
