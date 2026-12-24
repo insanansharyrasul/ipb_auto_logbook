@@ -213,6 +213,12 @@ Item {
                 Layout.fillWidth: true
 
                 AppCheckBox {
+                    text: "Skip baris yang sudah ada di portal (auto-resume)"
+                    checked: Controller.skipExisting
+                    onToggled: Controller.skipExisting = checked
+                }
+
+                AppCheckBox {
                     text: "Headless (no browser window)"
                     checked: Controller.headless
                     onToggled: Controller.headless = checked
