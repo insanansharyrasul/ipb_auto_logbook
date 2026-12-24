@@ -8,7 +8,38 @@ import "../components"
 Item {
     id: page
 
+    signal requestOpenConfigTab()
+
     readonly property var saveDelayValues: [500, 1000, 2000, 3000, 5000]
+
+    readonly property var errors: Controller.configErrors
+    property bool showAllErrors: false
+
+    Connections {
+        target: Controller
+        function onConfigLoaded() { page.showAllErrors = true }
+        function onConfigValidationFailed() {
+            page.showAllErrors = true
+            page.requestOpenConfigTab()
+            Qt.callLater(page.focusFirstInvalidField)
+        }
+    }
+
+    function focusFirstInvalidField() {
+        const fields = [usernameField, passwordField, rowNumberField, semesterField, csvPathField]
+        const field = fields.find(f => f.invalid)
+        if (!field)
+            return
+
+        field.forceActiveFocus()
+        const view = scroll.contentItem
+        const y = field.mapToItem(view.contentItem, 0, 0).y
+        const bottom = y + field.height + Theme.pageMargin
+        if (y < view.contentY)
+            view.contentY = Math.max(0, y - Theme.pageMargin)
+        else if (bottom > view.contentY + view.height)
+            view.contentY = bottom - view.height
+    }
 
     ScrollView {
         id: scroll
@@ -34,11 +65,15 @@ Item {
                     spacing: Theme.spaceLg
                     FieldLabel { text: "Username" }
                     AppTextField {
+                        id: usernameField
                         Layout.fillWidth: true
                         text: Controller.username
                         onTextEdited: Controller.username = text
+                        errorText: page.errors.username || ""
+                        showError: touched || page.showAllErrors
                     }
                 }
+                FieldError { field: usernameField }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -52,6 +87,8 @@ Item {
                         rightPadding: 40
                         text: Controller.password
                         onTextEdited: Controller.password = text
+                        errorText: page.errors.password || ""
+                        showError: touched || page.showAllErrors
 
                         MouseArea {
                             id: eyeToggle
@@ -84,6 +121,7 @@ Item {
                         }
                     }
                 }
+                FieldError { field: passwordField }
             }
 
             Card {
@@ -115,11 +153,15 @@ Item {
                         info: "Angka di kolom 'No' pada halaman Kemahasiswaan → Aktivitas."
                     }
                     AppTextField {
+                        id: rowNumberField
                         Layout.fillWidth: true
                         text: Controller.rowNumber
                         onTextEdited: Controller.rowNumber = text
+                        errorText: page.errors.rowNumber || ""
+                        showError: touched || page.showAllErrors
                     }
                 }
+                FieldError { field: rowNumberField }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -130,11 +172,16 @@ Item {
                               + "Contoh: '2026/2027 Semester Genap'."
                     }
                     AppTextField {
+                        id: semesterField
                         Layout.fillWidth: true
+                        placeholderText: "Contoh: 2026/2027 Semester Genap"
                         text: Controller.semester
                         onTextEdited: Controller.semester = text
+                        errorText: page.errors.semester || ""
+                        showError: touched || page.showAllErrors
                     }
                 }
+                FieldError { field: semesterField }
             }
 
             Card {
@@ -146,15 +193,19 @@ Item {
                     spacing: Theme.spaceLg
                     FieldLabel { text: "CSV File" }
                     AppTextField {
+                        id: csvPathField
                         Layout.fillWidth: true
                         text: Controller.csvPath
                         onTextEdited: Controller.csvPath = text
+                        errorText: page.errors.csvPath || ""
+                        showError: touched || page.showAllErrors
                     }
                     AppButton {
                         text: "Browse"
                         onClicked: Controller.chooseCsvFile()
                     }
                 }
+                FieldError { field: csvPathField }
             }
 
             Card {

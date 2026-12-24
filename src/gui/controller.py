@@ -441,6 +441,26 @@ class _RunWorker(QThread):
             self.done.emit(False, self.automator.last_summary)
 
 
+def _config_errors(config: LogbookConfig, *, require_csv: bool) -> dict[str, str]:
+    """Validate trimmed GUI values, keyed by the corresponding QML properties."""
+    errors = {}
+    if not config.username:
+        errors["username"] = "Username wajib diisi."
+    if not config.password:
+        errors["password"] = "Password wajib diisi."
+    if not config.row_number:
+        errors["rowNumber"] = "Isi Row Number sesuai kolom 'No' di halaman Aktivitas."
+    elif not (config.row_number.isascii() and config.row_number.isdecimal()):
+        errors["rowNumber"] = "Row Number hanya boleh berisi angka."
+    if not config.semester:
+        errors["semester"] = (
+            "Isi Semester sesuai kolom 'Tahun Semester' di halaman Aktivitas."
+        )
+    if require_csv and not config.csv_path:
+        errors["csvPath"] = "Pilih file CSV untuk memulai otomasi."
+    return errors
+
+
 def _config_prop(type_, field: str, notify):
     """Read/write Qt property backed by one LogbookConfig field."""
 
@@ -456,6 +476,8 @@ class AppController(QObject):
     """Exposes configuration, CSV data, and run state to the QML UI."""
 
     configChanged = pyqtSignal()
+    configLoaded = pyqtSignal()
+    configValidationFailed = pyqtSignal()
     runningChanged = pyqtSignal()
     stoppingChanged = pyqtSignal()
     statusTextChanged = pyqtSignal()
@@ -477,6 +499,7 @@ class AppController(QObject):
     def __init__(self) -> None:
         super().__init__()
         self._config = LogbookConfig()
+        self._require_csv = True
         self._running = False
         self._stopping = False
         self._status_text = "Ready"
@@ -495,6 +518,10 @@ class AppController(QObject):
         self._failed_entries = FailedEntriesModel()
         self._rows_model.modified.connect(self._mark_unsaved)
         self._rows_model.rowFieldEdited.connect(self._on_row_field_edited)
+
+    @pyqtProperty("QVariantMap", notify=configChanged)
+    def configErrors(self) -> dict[str, str]:
+        return _config_errors(self._gather_config(), require_csv=self._require_csv)
 
     @pyqtProperty(QObject, constant=True)
     def rows(self) -> LogbookRowsModel:
@@ -589,8 +616,15 @@ class AppController(QObject):
         if not (path := self._choose_file("Load config", _JSON_FILTERS)):
             return
         try:
-            self._config = LogbookConfig.load_from_file(path)  # password blank
+            config = LogbookConfig.load_from_file(path)  # password blank
+            # A hand-edited JSON file may store the row number as a number.
+            config.row_number = (
+                "" if config.row_number is None else str(config.row_number)
+            )
+            self._config = config
+            self._require_csv = True
             self.configChanged.emit()
+            self.configLoaded.emit()
             self._log(f"Loaded config from {path} (re-enter password)")
         except Exception as exc:
             self._log(f"Failed to load config: {exc}")
@@ -726,16 +760,25 @@ class AppController(QObject):
         self._log(start_log)
         self._worker.start()
 
+    def _validated_config(self, *, require_csv: bool) -> LogbookConfig | None:
+        # Keep inline feedback in sync with Start (disk) or Retry (queued rows).
+        if self._require_csv != require_csv:
+            self._require_csv = require_csv
+            self.configChanged.emit()
+        config = self._gather_config()
+        errors = _config_errors(config, require_csv=require_csv)
+        if errors:
+            self.configValidationFailed.emit()
+            self._log("⚠ " + " ".join(errors.values()))
+            return None
+        return config
+
     @pyqtSlot()
     def start(self) -> None:
         if self._running:
             return
-        config = self._gather_config()
-        if not config.username or not config.password:
-            self._log("⚠ Username dan password wajib diisi.")
-            return
-        if not config.row_number or not config.semester:
-            self._log("⚠ Row Number dan Semester wajib diisi.")
+        config = self._validated_config(require_csv=True)
+        if config is None:
             return
 
         if self._has_unsaved_changes:
@@ -768,12 +811,8 @@ class AppController(QObject):
         entries = self._failed_entries.selected_entries()
         if not entries:
             return
-        config = self._gather_config()
-        if not config.username or not config.password:
-            self._log("⚠ Username dan password wajib diisi.")
-            return
-        if not config.row_number or not config.semester:
-            self._log("⚠ Row Number dan Semester wajib diisi.")
+        config = self._validated_config(require_csv=False)
+        if config is None:
             return
 
         self._launch_worker(
@@ -974,11 +1013,21 @@ class AppController(QObject):
 if __name__ == "__main__":
     import tempfile
     from pathlib import Path as _Path
+    from unittest.mock import patch
+
     from PyQt6.QtWidgets import QApplication
 
     _app = QApplication([])
 
     ctrl = AppController()
+    ctrl.username = ctrl.password = ctrl.rowNumber = ctrl.semester = "  "
+    assert set(ctrl.configErrors) == {"username", "password", "rowNumber", "semester"}
+    ctrl.username = "demo"
+    ctrl.password = "test-only"
+    ctrl.semester = "Semester Khusus"
+    ctrl.rowNumber = " 12 "
+    assert not ctrl.configErrors  # Dosen can come from each CSV row.
+
     rows_sample = [
         {
             "tanggal": f"0{i}/09/2026",
@@ -994,6 +1043,15 @@ if __name__ == "__main__":
     ]
 
     with tempfile.TemporaryDirectory() as tmp:
+        config_path = _Path(tmp) / "config.json"
+        config_path.write_text(
+            '{"row_number": 4, "username": "demo", "semester": "Genap"}'
+        )
+        with patch.object(ctrl, "_choose_file", return_value=str(config_path)):
+            ctrl.chooseLoadConfig()
+        assert ctrl.rowNumber == "4" and set(ctrl.configErrors) == {"password"}
+        ctrl.password = "test-only"
+
         csv_path = _Path(tmp) / "test_data.csv"
         with open(csv_path, "w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
@@ -1025,6 +1083,29 @@ if __name__ == "__main__":
         assert fe.selectedCount == 2  # fill_failed + unprocessed checked; save_failed unchecked
         assert fe.hasSelectedSaveFailed is False
 
+        # Invalid input must not start a worker or discard the retry queue.
+        with patch.object(ctrl, "_launch_worker") as launch:
+            ctrl.rowNumber = "1a"
+            ctrl.csvPath = " "
+            ctrl.start()
+            assert set(ctrl.configErrors) == {"rowNumber", "csvPath"}
+            ctrl.retryFailed()
+            assert set(ctrl.configErrors) == {"rowNumber"}
+            launch.assert_not_called()
+            assert fe.count == 3 and fe.selectedCount == 2
+            assert ctrl.password not in ctrl.logText
+
+            ctrl.rowNumber = "4"
+            assert not ctrl.configErrors
+            ctrl.start()
+            assert set(ctrl.configErrors) == {"csvPath"}
+            launch.assert_not_called()
+            ctrl.retryFailed()  # Retry uses the queued rows without reading the CSV.
+            launch.assert_called_once()
+            assert not ctrl.configErrors
+            ctrl.csvPath = str(csv_path)
+            assert not ctrl.configErrors
+
         # Edit row 1 in LogbookRowsModel -> syncs into FailedEntriesModel
         ctrl.rows.setField(1, "file", "files/fixed_2.jpg")
         selected = fe.selected_entries()
@@ -1052,4 +1133,6 @@ if __name__ == "__main__":
         assert len(exported) == 2
         assert all(list(r.keys()) == CSV_COLUMNS for r in exported)
 
-    print("self-check OK: FailedEntriesModel, status sync & retry merge verified")
+    print(
+        "self-check OK: config validation, FailedEntriesModel, status sync & retry merge verified"
+    )
