@@ -8,6 +8,8 @@ import "../components"
 Item {
     id: page
 
+    signal requestOpenConfigTab()
+
     readonly property var saveDelayValues: [500, 1000, 2000, 3000, 5000]
 
     readonly property var errors: Controller.configErrors
@@ -16,7 +18,27 @@ Item {
     Connections {
         target: Controller
         function onConfigLoaded() { page.showAllErrors = true }
-        function onConfigValidationFailed() { page.showAllErrors = true }
+        function onConfigValidationFailed() {
+            page.showAllErrors = true
+            page.requestOpenConfigTab()
+            Qt.callLater(page.focusFirstInvalidField)
+        }
+    }
+
+    function focusFirstInvalidField() {
+        const fields = [usernameField, passwordField, rowNumberField, semesterField, csvPathField]
+        const field = fields.find(f => f.invalid)
+        if (!field)
+            return
+
+        field.forceActiveFocus()
+        const view = scroll.contentItem
+        const y = field.mapToItem(view.contentItem, 0, 0).y
+        const bottom = y + field.height + Theme.pageMargin
+        if (y < view.contentY)
+            view.contentY = Math.max(0, y - Theme.pageMargin)
+        else if (bottom > view.contentY + view.height)
+            view.contentY = bottom - view.height
     }
 
     ScrollView {

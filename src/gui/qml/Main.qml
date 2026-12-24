@@ -109,7 +109,9 @@ ApplicationWindow {
         anchors.fill: parent
         currentIndex: window.currentTab
 
-        ConfigPage {}
+        ConfigPage {
+            onRequestOpenConfigTab: window.currentTab = 0
+        }
         DataPage {}
         RunPage {
             onRequestOpenDataTab: window.currentTab = 1
