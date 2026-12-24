@@ -11,6 +11,8 @@ Item {
     signal requestOpenConfigTab()
 
     readonly property var saveDelayValues: [500, 1000, 2000, 3000, 5000]
+    readonly property var modeValues: ["human", "experimental"]
+    readonly property var modeLabels: ["Human (UI - Stable)", "Experimental (Direct HTTP - Fast)"]
 
     readonly property var errors: Controller.configErrors
     property bool showAllErrors: false
@@ -212,6 +214,46 @@ Item {
                 title: "Options"
                 Layout.fillWidth: true
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spaceLg
+                    FieldLabel {
+                        text: "Mode"
+                        info: "Human: mengisi form lewat browser (stabil, default).\n"
+                              + "Experimental: mengirim HTTP POST langsung (jauh lebih cepat, "
+                              + "tetapi berisiko kena rate limit atau gagal bila form portal berubah)."
+                    }
+                    AppComboBox {
+                        Layout.fillWidth: true
+                        indicatorLeft: true
+                        model: page.modeLabels
+                        currentIndex: Math.max(0, page.modeValues.indexOf(Controller.mode))
+                        onActivated: Controller.mode = page.modeValues[currentIndex]
+                    }
+                }
+
+                Rectangle {
+                    visible: Controller.mode === "experimental"
+                    Layout.fillWidth: true
+                    implicitHeight: expWarnText.implicitHeight + Theme.spaceSm * 2
+                    radius: Theme.radiusSm
+                    color: Theme.warningBg
+                    border.width: 1
+                    border.color: Theme.warningBorder
+
+                    Text {
+                        id: expWarnText
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: Theme.spaceSm
+                        text: "⚠ Experimental Mode mengirim HTTP POST langsung ke portal. Lebih cepat untuk ratusan baris, namun berisiko terkena rate limit bila jeda terlalu kecil atau gagal jika struktur form portal berubah."
+                        color: Theme.warning
+                        font.pixelSize: Theme.fontSizeSmall
+                        wrapMode: Text.Wrap
+                    }
+                }
+
                 AppCheckBox {
                     text: "Skip baris yang sudah ada di portal (auto-resume)"
                     checked: Controller.skipExisting
@@ -225,6 +267,7 @@ Item {
                 }
 
                 RowLayout {
+                    visible: Controller.mode !== "experimental"
                     Layout.fillWidth: true
                     spacing: Theme.spaceLg
                     FieldLabel {
@@ -238,6 +281,92 @@ Item {
                         model: page.saveDelayValues.map(ms => ms / 1000)
                         currentIndex: Math.max(0, page.saveDelayValues.indexOf(Controller.saveDelay))
                         onActivated: Controller.saveDelay = page.saveDelayValues[currentIndex]
+                    }
+                }
+
+                RowLayout {
+                    visible: Controller.mode === "experimental"
+                    Layout.fillWidth: true
+                    spacing: Theme.spaceLg
+                    FieldLabel {
+                        text: "Request Delay (ms)"
+                        info: "Rentang jeda acak antar request POST di Experimental Mode.\n"
+                              + "Nilai diambil dari distribusi normal (Gaussian) dengan μ = (Min + Max) / 2 "
+                              + "dan σ = (Max - Min) / 4, lalu dibatasi di [Min, Max].\n"
+                              + "Isi Min dan Max sama jika ingin jeda tetap."
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spaceSm
+
+                        AppSpinBox {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 10000
+                            stepSize: 50
+                            editable: true
+                            value: Controller.requestDelayMinMs
+                            onValueModified: {
+                                Controller.requestDelayMinMs = value
+                                if (value > Controller.requestDelayMaxMs) {
+                                    Controller.requestDelayMaxMs = value
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: "-"
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontSize
+                        }
+
+                        AppSpinBox {
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 10000
+                            stepSize: 50
+                            editable: true
+                            value: Controller.requestDelayMaxMs
+                            onValueModified: {
+                                Controller.requestDelayMaxMs = value
+                                if (value < Controller.requestDelayMinMs) {
+                                    Controller.requestDelayMinMs = value
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: "ms"
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+                    }
+                }
+
+                RowLayout {
+                    visible: Controller.mode === "experimental"
+                    Layout.fillWidth: true
+                    spacing: Theme.spaceLg
+
+                    Item {
+                        Layout.preferredWidth: Theme.labelWidth
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        color: Theme.muted
+                        font.pixelSize: Theme.fontSizeSmall
+                        wrapMode: Text.Wrap
+                        text: {
+                            var lo = Math.min(Controller.requestDelayMinMs, Controller.requestDelayMaxMs)
+                            var hi = Math.max(Controller.requestDelayMinMs, Controller.requestDelayMaxMs)
+                            if (lo === hi) {
+                                return lo === 0 ? "Tanpa jeda antar request." : "Jeda tetap: " + lo + " ms."
+                            }
+                            var mean = Math.round((lo + hi) / 2)
+                            var sigma = Math.round((hi - lo) / 4)
+                            return "Distribusi normal: μ = " + mean + " ms, σ = " + sigma + " ms (rentang " + lo + "-" + hi + " ms)."
+                        }
                     }
                 }
             }

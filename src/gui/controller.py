@@ -495,7 +495,10 @@ class AppController(QObject):
     csvPath = _config_prop(str, "csv_path", configChanged)
     headless = _config_prop(bool, "headless", configChanged)
     saveDelay = _config_prop(int, "save_delay", configChanged)
+    mode = _config_prop(str, "mode", configChanged)
     skipExisting = _config_prop(bool, "skip_existing", configChanged)
+    requestDelayMinMs = _config_prop(int, "request_delay_min_ms", configChanged)
+    requestDelayMaxMs = _config_prop(int, "request_delay_max_ms", configChanged)
 
     def __init__(self) -> None:
         super().__init__()
