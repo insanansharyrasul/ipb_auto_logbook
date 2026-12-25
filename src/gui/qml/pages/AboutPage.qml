@@ -54,13 +54,7 @@ Item {
                 Layout.fillWidth: true
 
                 Repeater {
-                    model: [
-                        "Aghnat Hasya Sayyidina (https://github.com/AghnatHs)",
-                        "Rafif Farras (https://github.com/Raphcel)",
-                        "Raihan Putra Kirana (https://github.com/raihanpka)",
-                        "Walid Nadirul Ahnaf (https://github.com/walidan-nadilaw)",
-                        "Naufal Akmal Rizqulloh (https://github.com/naufalarizq)"
-                    ]
+                    model: ["Aghnat Hasya Sayyidina (https://github.com/AghnatHs)", "Rafif Farras (https://github.com/Raphcel)", "Raihan Putra Kirana (https://github.com/raihanpka)", "Walid Nadirul Ahnaf (https://github.com/walidan-nadilaw)", "Naufal Akmal Rizqulloh (https://github.com/naufalarizq)", "Aldi Pramudya (https://github.com/stezd)", "Berton Adiwidya Wibowo (https://github.com/badiwidya)"]
 
                     Text {
                         required property string modelData
@@ -91,7 +85,9 @@ Item {
                 }
             }
 
-            Item { Layout.fillHeight: true }
+            Item {
+                Layout.fillHeight: true
+            }
         }
     }
 }

@@ -292,6 +292,8 @@ ipb_auto_logbook/
 * **Raihan Putra Kirana** - [@raihanpka](https://github.com/raihanpka)
 * **Walid Nadirul Ahnaf** - [@walidan-nadilaw](https://github.com/walidan-nadilaw)
 * **Naufal Akmal Rizqulloh** - [@naufalarizq](https://github.com/naufalarizq)
+* **Aldi Pramudya** - [@stezd](https://github.com/stezd)
+* **Berton Adiwidya Wibowo** - [@badiwidya](https://github.com/badiwidya)
 
 ---
 
