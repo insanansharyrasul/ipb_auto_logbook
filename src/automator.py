@@ -7,7 +7,7 @@ import os
 import re
 import sys
 import threading
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Literal, Optional
 
@@ -247,9 +247,73 @@ def same_numbers(a: str, b: str) -> bool:
     return [int(n) for n in re.findall(r"\d+", a)] == [int(n) for n in re.findall(r"\d+", b)]
 
 
+def _clean_config_text(value: object) -> str:
+    """Strip whitespace and accidental markdown bullets, backticks, or quotes."""
+    if value is None:
+        return ""
+    text = str(value).strip()
+    while text:
+        prev = text
+        text = re.sub(r"^(?:[-*•]+)\s+", "", text).strip()
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in ("`", '"', "'"):
+            text = text[1:-1].strip()
+        if text == prev:
+            break
+    return text
+
+
+def _parse_bool(value: object, default: bool) -> bool:
+    """Parse boolean values tolerating hand-edited JSON strings or numbers."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in ("true", "1", "yes", "y", "on"):
+            return True
+        if low in ("false", "0", "no", "n", "off"):
+            return False
+    return default
+
+
+def _parse_nonneg_int(value: object, default: int) -> int:
+    """Parse a non-negative integer from JSON values (int, float, or numeric string)."""
+    try:
+        return max(0, int(round(float(_clean_config_text(value)))))
+    except (TypeError, ValueError):
+        return default
+
+
+def resolve_csv_path(raw_path: str, config_dir: Optional[Path] = None) -> str:
+    """Resolve a configured CSV path, checking base dir, config dir, and files/."""
+    cleaned = _clean_config_text(raw_path)
+    if not cleaned:
+        return ""
+    candidate = Path(cleaned)
+    if candidate.is_absolute():
+        return str(candidate)
+    base = _base_dir().resolve()
+    if (base / candidate).resolve().is_file():
+        return cleaned
+    search_bases: list[Path] = []
+    if config_dir is not None:
+        search_bases.append(config_dir.resolve())
+    search_bases.append((base / "files").resolve())
+    for folder in search_bases:
+        resolved = (folder / candidate).resolve()
+        if resolved.is_file():
+            try:
+                return resolved.relative_to(base).as_posix()
+            except ValueError:
+                return str(resolved)
+    return cleaned
+
+
 def split_dosen(value: str) -> list[str]:
     """Split the dosen field on ';' (names themselves contain commas)."""
-    return [name.strip() for name in value.split(";") if name.strip()]
+    names = [_clean_config_text(name) for name in value.split(";")]
+    return [name for name in names if name]
 
 
 def _normalize_hhmm(value: str) -> str:
@@ -309,17 +373,49 @@ class LogbookConfig:
         """Save config to a JSON file (excluding password)."""
         data = asdict(self)
         del data["password"]
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
 
     @classmethod
     def load_from_file(cls, path: str) -> "LogbookConfig":
-        """Load config from a JSON file. Password must be provided separately."""
-        with open(path, "r") as f:
+        """Load and sanitize config from a JSON file. Password is never loaded."""
+        with open(path, "r", encoding="utf-8-sig") as f:
             data = json.load(f)
-        valid_fields = {f.name for f in fields(cls)} - {"password"}
-        filtered = {k: v for k, v in data.items() if k in valid_fields}
-        return cls(password="", **filtered)
+        if not isinstance(data, dict):
+            raise ValueError("File config JSON harus berupa objek key-value.")
+
+        defaults = cls()
+        config_dir = Path(path).resolve().parent
+        kwargs: dict[str, object] = {}
+
+        for text_key in ("username", "row_number", "semester"):
+            if text_key in data:
+                kwargs[text_key] = _clean_config_text(data[text_key])
+
+        if "dosen" in data:
+            raw_dosen = "" if data["dosen"] is None else str(data["dosen"])
+            kwargs["dosen"] = "; ".join(split_dosen(raw_dosen))
+
+        if "csv_path" in data:
+            kwargs["csv_path"] = resolve_csv_path(
+                "" if data["csv_path"] is None else str(data["csv_path"]),
+                config_dir=config_dir,
+            )
+
+        if "headless" in data:
+            kwargs["headless"] = _parse_bool(data["headless"], defaults.headless)
+
+        if "skip_existing" in data:
+            kwargs["skip_existing"] = _parse_bool(
+                data["skip_existing"], defaults.skip_existing
+            )
+
+        if "save_delay" in data:
+            kwargs["save_delay"] = _parse_nonneg_int(
+                data["save_delay"], defaults.save_delay
+            )
+
+        return cls(password="", **kwargs)
 
 
 class LogbookAutomator:
@@ -981,6 +1077,7 @@ if __name__ == "__main__":
         csv_path="data.csv",
         headless=True,
         save_delay=123,
+        skip_existing=False,
     )
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         cfg.save_to_file(f.name)
@@ -993,6 +1090,39 @@ if __name__ == "__main__":
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump({"username": "alice", "slow_mo": 200}, f)
     assert LogbookConfig.load_from_file(f.name) == LogbookConfig(username="alice")
+
+    # Sanitize dirty config JSON: UTF-8 BOM, markdown bullets/backticks, string types,
+    # unknown keys, and relative CSV path resolution next to the config file.
+    with tempfile.TemporaryDirectory() as tmp_cfg:
+        side_csv = Path(tmp_cfg) / "local_side.csv"
+        side_csv.write_text(
+            "tanggal,mulai,selesai,keterangan,file,tipe,lokasi,berita\n",
+            encoding="utf-8",
+        )
+        dirty_cfg = Path(tmp_cfg) / "dirty.json"
+        dirty_cfg.write_text(
+            json.dumps(
+                {
+                    "username": "  `alice`  ",
+                    "dosen": "- `Jeffrey Einstein, S.Komp., Ph.D.`; * 'Budi, M.Si.'",
+                    "row_number": 9,
+                    "semester": " '2026/2027 Semester Ganjil' ",
+                    "csv_path": '"local_side.csv"',
+                    "headless": "true",
+                    "save_delay": "2000",
+                    "unknown_future_key": 123,
+                }
+            ),
+            encoding="utf-8-sig",
+        )
+        loaded_dirty = LogbookConfig.load_from_file(str(dirty_cfg))
+        assert loaded_dirty.username == "alice"
+        assert loaded_dirty.dosen == "Jeffrey Einstein, S.Komp., Ph.D.; Budi, M.Si."
+        assert loaded_dirty.row_number == "9"
+        assert loaded_dirty.semester == "2026/2027 Semester Ganjil"
+        assert Path(loaded_dirty.csv_path).resolve() == side_csv.resolve()
+        assert loaded_dirty.headless is True
+        assert loaded_dirty.save_delay == 2000
 
     assert same_numbers("01/09/2026", "1-9-2026") and same_numbers("09:00", "9:00")
     assert not same_numbers("", "09:00") and not same_numbers("09:00", "17:00")
