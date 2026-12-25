@@ -3,7 +3,9 @@
 import csv
 import io
 import json
+import mimetypes
 import os
+import random
 import re
 import sys
 import threading
@@ -28,6 +30,9 @@ BERITA_OPTIONS = {
     "ujian": "Berita Acara Ujian",
     "bimbingan": "Berita Acara Pembimbingan (Konsultasi/Mentoring/Coaching)",
 }
+AUTOMATION_MODES = ("human", "experimental")
+BERITA_IDS = {"bimbingan": "1", "ujian": "2", "kegiatan": "3"}
+TIPE_LURING_VALUES = {"hybrid": "", "offline": "true", "online": "false"}
 ALLOWED_ATTACHMENT_EXTS = {".pdf", ".png", ".jpg", ".jpeg"}
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 _BULAN_ID = {
@@ -355,6 +360,26 @@ def validate_entry_time(mulai: str, selesai: str) -> Optional[str]:
     return None
 
 
+def sample_request_delay_ms(
+    min_ms: int,
+    max_ms: int,
+    rng: Optional[random.Random] = None,
+) -> int:
+    """Sample an integer delay in [min_ms, max_ms] from a truncated Gaussian distribution."""
+    lo = max(0, int(min_ms))
+    hi = max(0, int(max_ms))
+    if lo > hi:
+        lo, hi = hi, lo
+    if hi == 0:
+        return 0
+    if lo == hi:
+        return lo
+    mean = (lo + hi) / 2.0
+    sigma = (hi - lo) / 4.0
+    sample = (rng or random).gauss(mean, sigma)
+    return int(round(max(lo, min(hi, sample))))
+
+
 @dataclass
 class LogbookConfig:
     """Configuration for a logbook automation run."""
@@ -367,7 +392,10 @@ class LogbookConfig:
     csv_path: str = "data.csv"
     headless: bool = False
     save_delay: int = 1000  # ms, between saves and before navigation clicks
+    mode: str = "human"
     skip_existing: bool = True
+    request_delay_min_ms: int = 300
+    request_delay_max_ms: int = 800
 
     def save_to_file(self, path: str) -> None:
         """Save config to a JSON file (excluding password)."""
@@ -388,7 +416,7 @@ class LogbookConfig:
         config_dir = Path(path).resolve().parent
         kwargs: dict[str, object] = {}
 
-        for text_key in ("username", "row_number", "semester"):
+        for text_key in ("username", "row_number", "semester", "mode"):
             if text_key in data:
                 kwargs[text_key] = _clean_config_text(data[text_key])
 
@@ -410,10 +438,20 @@ class LogbookConfig:
                 data["skip_existing"], defaults.skip_existing
             )
 
-        if "save_delay" in data:
-            kwargs["save_delay"] = _parse_nonneg_int(
-                data["save_delay"], defaults.save_delay
-            )
+        # Configs saved before the min/max range replaced a single delay.
+        if (
+            "request_delay_ms" in data
+            and "request_delay_min_ms" not in data
+            and "request_delay_max_ms" not in data
+        ):
+            data["request_delay_min_ms"] = data["request_delay_ms"]
+            data["request_delay_max_ms"] = data["request_delay_ms"]
+
+        for int_key in ("save_delay", "request_delay_min_ms", "request_delay_max_ms"):
+            if int_key in data:
+                kwargs[int_key] = _parse_nonneg_int(
+                    data[int_key], getattr(defaults, int_key)
+                )
 
         return cls(password="", **kwargs)
 
@@ -427,6 +465,7 @@ class LogbookAutomator:
     PORTAL_LOGIN = "https://studentportal.ipb.ac.id/Account/Login"
     PORTAL_HOME = "https://studentportal.ipb.ac.id/"
     PORTAL_AKTIVITAS = "https://studentportal.ipb.ac.id/Kegiatan/AktivitasKampusMerdeka"
+    PORTAL_TAMBAH_POST = "https://studentportal.ipb.ac.id/Kegiatan/LogAktivitasKampusMerdeka/Tambah"
     TAMBAH_SELECTOR = 'a[onclick*="/LogAktivitasKampusMerdeka/Tambah"]'
 
     def __init__(
@@ -515,12 +554,19 @@ class LogbookAutomator:
             self.last_summary.abort_reason = msg
             return False
 
+        mode = clean_string(self.config.mode)
+        if mode not in AUTOMATION_MODES:
+            mode = "human"
+
         # Leaving the sync_playwright() block closes the browser on every exit path.
         self._current_pos = 0
         try:
             with sync_playwright() as p:
                 page = self._launch_browser(p).new_page()
                 self._install_page_optimizations(page)
+
+                if mode == "experimental":
+                    return self._run_experimental(page, indexed_rows)
 
                 if not (self._login(page) and self._navigate_to_form(page)):
                     self.last_summary.aborted = True
@@ -815,7 +861,8 @@ class LogbookAutomator:
         """Navigate from Aktivitas list to the target activity's logbook Index page."""
         self._log_cb("Navigating to logbook...")
         try:
-            self._pause()
+            if clean_string(self.config.mode) != "experimental":
+                self._pause()
             page.goto(self.PORTAL_AKTIVITAS, timeout=30000)
             activity_url = page.url
             row = self._activity_row(page)
@@ -827,7 +874,8 @@ class LogbookAutomator:
                     f"dan Tahun Semester '{self.config.semester}': {e}"
                 )
                 return False
-            self._pause()
+            if clean_string(self.config.mode) != "experimental":
+                self._pause()
             row.get_by_role("link").nth(2).click()
             page.wait_for_url(lambda url: url != activity_url, timeout=30000)
             page.wait_for_load_state("domcontentloaded", timeout=30000)
@@ -1063,6 +1111,365 @@ class LogbookAutomator:
             self._log_cb(f"❌ Error filling entry: {e}")
             return False, msg
 
+    # ------------------------------------------------------------------
+    # Experimental Mode (Direct HTTP POST)
+    # ------------------------------------------------------------------
+
+    def _fetch_experimental_state(self, page) -> Optional[dict]:
+        """Fetch logbook Index and Tambah modal metadata using the Playwright API context."""
+        ctx = page.context
+        r = ctx.request.get(self._logbook_url, timeout=60000)
+        if "/Account/Login" in r.url:
+            return None
+        html = r.text()
+        state = page.evaluate("""(h) => {
+          const doc = new DOMParser().parseFromString(h, 'text/html');
+          const trs = Array.from(doc.querySelectorAll('table tbody tr'));
+          const keys = [];
+          for (const tr of trs) {
+            const tds = Array.from(tr.querySelectorAll('td')).map(
+              td => td.innerText.trim().replace(/\\s+/g, ' ')
+            );
+            if (tds.length >= 3 && tds[1] && tds[2]) {
+              keys.push(tds[1] + '||' + tds[2]);
+            }
+          }
+          const a = doc.querySelector('a[onclick*="/LogAktivitasKampusMerdeka/Tambah"]');
+          const m = a?.getAttribute('onclick')?.match(/'([^']+)'/);
+          return { keys, tambahUrl: m ? m[1] : null };
+        }""", html)
+        if not state or not state.get("tambahUrl"):
+            raise RuntimeError("Link form Tambah tidak ditemukan di halaman logbook.")
+
+        tambah_url = state["tambahUrl"]
+        if tambah_url.startswith("/"):
+            tambah_url = self.PORTAL_HOME.rstrip("/") + tambah_url
+        rt = ctx.request.get(tambah_url, timeout=60000)
+        if "/Account/Login" in rt.url:
+            return None
+        meta = page.evaluate("""(h) => {
+          const doc = new DOMParser().parseFromString(h, 'text/html');
+          const dosenList = [];
+          let i = 0;
+          while (true) {
+            const idEl = doc.querySelector(`#ListDosenPembimbing_${i}__Key_PembimbingId`);
+            const cbEl = doc.querySelector(`#ListDosenPembimbing_${i}__Value`);
+            if (!idEl || !cbEl) break;
+            const label = (cbEl.closest('label') || cbEl.parentElement)?.innerText?.trim() || '';
+            dosenList.push({ index: i, id: idEl.value, label });
+            i++;
+          }
+          return {
+            aktivitasId: doc.querySelector('#AktivitasId')?.value || '',
+            token: doc.querySelector('input[name="__RequestVerificationToken"]')?.value || '',
+            dosenList
+          };
+        }""", rt.text())
+        return {"keys": set(state["keys"]), "meta": meta}
+
+    def _resolve_dosen_indices(
+        self, requested_names: list[str], dosen_list: list[dict]
+    ) -> tuple[list[dict], str]:
+        """Match configured/row dosen names against portal checkbox labels."""
+        matched: list[dict] = []
+        seen_idx: set[int] = set()
+        for name in requested_names:
+            needle = name.strip().lower()
+            found = next(
+                (d for d in dosen_list if needle in d["label"].lower()),
+                None,
+            )
+            if found is None:
+                available = ", ".join(d["label"] for d in dosen_list) or "(kosong)"
+                return [], f"Dosen Penggerak '{name}' tidak ditemukan (tersedia: {available})."
+            if found["index"] not in seen_idx:
+                seen_idx.add(found["index"])
+                matched.append(found)
+        return matched, ""
+
+    def _safe_refresh_experimental_state(self, page) -> Optional[dict]:
+        """Refresh portal keys and form metadata without letting transient GET errors crash the run."""
+        try:
+            refreshed = self._fetch_experimental_state(page)
+        except Exception as exc:
+            self._log_cb(f"⚠ Gagal memeriksa status portal ({_short_error(exc)}).")
+            return None
+        if refreshed is not None:
+            return refreshed
+        self._log_cb("🔄 Sesi habis saat cek ulang, login ulang...")
+        if not self._login(page):
+            return None
+        try:
+            return self._fetch_experimental_state(page)
+        except Exception as exc:
+            self._log_cb(f"⚠ Gagal memuat metadata setelah login ulang ({_short_error(exc)}).")
+            return None
+
+    @staticmethod
+    def _retry_after_seconds(resp, attempt: int) -> float:
+        """Compute backoff seconds, honoring numeric Retry-After headers on 429/503."""
+        headers = getattr(resp, "headers", None)
+        if callable(headers):
+            try:
+                headers = headers()
+            except Exception:
+                headers = None
+        if isinstance(headers, dict):
+            raw = headers.get("retry-after") or headers.get("Retry-After")
+            if raw is not None:
+                try:
+                    return max(1.0, min(60.0, float(str(raw).strip())))
+                except ValueError:
+                    pass
+        if getattr(resp, "status", 0) in (429, 503):
+            return float(5 * attempt)
+        return float(2 * attempt)
+
+    def _run_experimental(
+        self, page, indexed_rows: list[tuple[int, dict[str, str]]]
+    ) -> bool:
+        """Fast direct HTTP POST mode with read-before-retry and Gaussian rate pacing."""
+        min_delay_ms = max(0, int(self.config.request_delay_min_ms))
+        max_delay_ms = max(0, int(self.config.request_delay_max_ms))
+        if min_delay_ms > max_delay_ms:
+            min_delay_ms, max_delay_ms = max_delay_ms, min_delay_ms
+        if min_delay_ms == max_delay_ms:
+            delay_desc = f"jeda {min_delay_ms} ms"
+        else:
+            delay_desc = f"jeda acak {min_delay_ms}-{max_delay_ms} ms (normal)"
+        self._log_cb(
+            f"⚡ Experimental mode aktif (direct HTTP POST, {delay_desc}). "
+            "Mode ini jauh lebih cepat, tetapi berisiko terkena rate limit atau perubahan form portal."
+        )
+        if not (self._login(page) and self._navigate_to_logbook_index(page)):
+            self.last_summary.aborted = True
+            self.last_summary.abort_reason = "Login atau navigasi ke halaman logbook gagal."
+            return False
+
+        state = self._safe_refresh_experimental_state(page)
+        if state is None:
+            self.last_summary.aborted = True
+            self.last_summary.abort_reason = "Gagal membaca metadata form logbook."
+            return False
+
+        self._existing_keys = state["keys"]
+        meta = state["meta"]
+        total = len(indexed_rows)
+        file_cache: dict[Path, dict] = {}
+        self.last_summary.started_entries = True
+        ctx = page.context
+
+        for pos, (orig_idx, row) in enumerate(indexed_rows):
+            self._current_pos = pos
+            if self._stop_flag.is_set():
+                self._log_cb("Stopped by user.")
+                self._mark_remaining_unprocessed(
+                    indexed_rows[pos:],
+                    "Dihentikan oleh pengguna",
+                )
+                return False
+
+            suffix = f" (row #{orig_idx + 1})" if self._entries is not None else ""
+            entry_key = portal_entry_key(row)
+            if self.config.skip_existing and entry_key and entry_key in self._existing_keys:
+                self._progress_cb(
+                    pos + 1, total, f"Skipped entry {pos + 1}/{total}{suffix} (already exists)"
+                )
+                self._log_cb(
+                    f"⏭ Entry {pos + 1}/{total}{suffix} dilewati (sudah ada di portal): {row['keterangan']}"
+                )
+                self._record_outcome(orig_idx, row, "succeeded")
+                continue
+
+            self._progress_cb(pos, total, f"Posting entry {pos + 1}/{total}{suffix}...")
+            self._log_cb(f"Entry {pos + 1}/{total}{suffix}: {row['keterangan']}")
+
+            time_err = validate_entry_time(row["mulai"], row["selesai"])
+            if time_err:
+                self._log_cb(f"⚠ {time_err}")
+                self._record_outcome(orig_idx, row, "fill_failed", time_err)
+                continue
+
+            berita_id = BERITA_IDS.get(clean_string(row["berita"]))
+            if not berita_id:
+                err = f"Jenis berita tidak dikenal: '{row['berita']}'"
+                self._log_cb(err)
+                self._record_outcome(orig_idx, row, "fill_failed", err)
+                continue
+
+            tipe_key = clean_string(row["tipe"])
+            if tipe_key not in TIPE_LURING_VALUES:
+                err = f"Tipe tidak dikenal: '{row['tipe']}'"
+                self._log_cb(err)
+                self._record_outcome(orig_idx, row, "fill_failed", err)
+                continue
+
+            names = split_dosen(f"{self.config.dosen};{row.get('dosen', '')}")
+            if not names:
+                err = "Dosen Penggerak belum diisi"
+                self._log_cb(err)
+                self._record_outcome(orig_idx, row, "fill_failed", err)
+                continue
+
+            matched_dosen, dosen_err = self._resolve_dosen_indices(names, meta["dosenList"])
+            if dosen_err:
+                self._log_cb(dosen_err)
+                self._record_outcome(orig_idx, row, "fill_failed", dosen_err)
+                continue
+
+            resolved_file, file_err = self._validate_attachment(row["file"])
+            if resolved_file is None:
+                self._log_cb(file_err)
+                self._record_outcome(orig_idx, row, "fill_failed", file_err)
+                continue
+
+            if resolved_file not in file_cache:
+                mime = mimetypes.guess_type(resolved_file.name)[0] or "application/octet-stream"
+                file_cache[resolved_file] = {
+                    "name": resolved_file.name,
+                    "mimeType": mime,
+                    "buffer": resolved_file.read_bytes(),
+                }
+
+            def _build_multipart(current_meta: dict) -> dict:
+                payload = {
+                    "Id": "",
+                    "AktivitasId": current_meta["aktivitasId"],
+                    "Waktu": clean_string(row["tanggal"]),
+                    "Tmw": _normalize_hhmm(row["mulai"]),
+                    "Tsw": _normalize_hhmm(row["selesai"]),
+                    "JenisLogbookKegiatanKampusMerdekaId": berita_id,
+                    "IsLuring": TIPE_LURING_VALUES[tipe_key],
+                    "Lokasi": row["lokasi"],
+                    "Keterangan": row["keterangan"],
+                    "FilePath": "",
+                    "File": file_cache[resolved_file],
+                    "__RequestVerificationToken": current_meta["token"],
+                }
+                matched_ids = {d["index"] for d in matched_dosen}
+                for d in current_meta["dosenList"]:
+                    i = d["index"]
+                    payload[f"ListDosenPembimbing[{i}].Key.PembimbingId"] = d["id"]
+                    payload[f"ListDosenPembimbing[{i}].Value"] = (
+                        "true" if i in matched_ids else "false"
+                    )
+                return payload
+
+            saved = False
+            last_err = ""
+            for attempt in range(1, 4):
+                backoff_sec = float(2 * attempt)
+                try:
+                    resp = ctx.request.post(
+                        self.PORTAL_TAMBAH_POST,
+                        multipart=_build_multipart(meta),
+                        timeout=60000,
+                    )
+                    if "/Account/Login" in resp.url:
+                        self._log_cb("🔄 Sesi habis, login ulang...")
+                        if not self._login(page):
+                            last_err = "Login ulang gagal."
+                            break
+                        refreshed = self._safe_refresh_experimental_state(page)
+                        if refreshed is None:
+                            last_err = "Gagal memuat ulang metadata form."
+                            break
+                        self._existing_keys = refreshed["keys"]
+                        meta = refreshed["meta"]
+                        if entry_key and entry_key in self._existing_keys:
+                            saved = True
+                            break
+                        continue
+
+                    body = resp.text()
+                    has_validation_err = (
+                        "field-validation-error" in body
+                        or "validation-summary-errors" in body
+                    )
+                    if (
+                        resp.status < 400
+                        and "MinIO API" not in body
+                        and "Gagal!" not in body
+                        and not has_validation_err
+                    ):
+                        saved = True
+                        if entry_key:
+                            self._existing_keys.add(entry_key)
+                        break
+
+                    if has_validation_err:
+                        last_err = "Portal menolak form (validasi gagal pada respons HTTP 200)."
+                        self._log_cb(f"❌ {last_err}")
+                        break
+
+                    if 400 <= resp.status < 500 and resp.status != 429:
+                        last_err = f"Portal menolak permintaan (HTTP {resp.status})."
+                        self._log_cb(f"❌ {last_err}")
+                        break
+
+                    backoff_sec = self._retry_after_seconds(resp, attempt)
+                    if resp.status == 429:
+                        last_err = (
+                            f"Rate limit dari portal (HTTP 429, percobaan {attempt}/3; "
+                            f"menunggu {backoff_sec:.0f}s)."
+                        )
+                    else:
+                        last_err = f"HTTP {resp.status} dari portal (percobaan {attempt}/3)."
+                    self._log_cb(f"⚠ {last_err} Memeriksa status portal...")
+                except Exception as exc:
+                    last_err = _short_error(exc)
+                    self._log_cb(f"⚠ Percobaan {attempt}/3 gagal ({last_err}). Memeriksa portal...")
+
+                if self._retry_backoff(backoff_sec):
+                    self._log_cb("Stopped by user.")
+                    self._mark_remaining_unprocessed(
+                        indexed_rows[pos:],
+                        "Dihentikan oleh pengguna",
+                    )
+                    return False
+
+                refreshed = self._safe_refresh_experimental_state(page)
+                if refreshed is not None:
+                    self._existing_keys = refreshed["keys"]
+                    meta = refreshed["meta"]
+                    if entry_key and entry_key in self._existing_keys:
+                        self._log_cb(
+                            f"✅ Baris {orig_idx + 1} sudah tersimpan di portal; lanjut tanpa duplikat."
+                        )
+                        saved = True
+                        break
+
+            if not saved:
+                self._log_cb(f"❌ Gagal menyimpan baris {orig_idx + 1}: {last_err}")
+                self._record_outcome(orig_idx, row, "save_failed", last_err)
+                self._mark_remaining_unprocessed(
+                    indexed_rows[pos + 1 :],
+                    f"Tidak diproses setelah baris #{orig_idx + 1} gagal disimpan",
+                )
+                return False
+
+            self._record_outcome(orig_idx, row, "succeeded")
+            if pos < total - 1 and max_delay_ms > 0:
+                wait_ms = sample_request_delay_ms(min_delay_ms, max_delay_ms)
+                if wait_ms > 0 and self._stop_flag.wait(wait_ms / 1000.0):
+                    self._log_cb("Stopped by user.")
+                    self._mark_remaining_unprocessed(
+                        indexed_rows[pos + 1 :],
+                        "Dihentikan oleh pengguna",
+                    )
+                    return False
+
+        self._progress_cb(total, total, "Done!")
+        if self.last_summary.all_succeeded:
+            self._log_cb("All entries submitted.")
+        else:
+            failed_count = len(self.last_summary.failed_outcomes)
+            self._log_cb(
+                f"⚠ Selesai dengan {self.last_summary.succeeded_count} berhasil, "
+                f"{failed_count} gagal."
+            )
+        return self.last_summary.all_succeeded
+
 
 if __name__ == "__main__":
     # Self-check: config save/load round-trip (used by the GUI Save/Load buttons).
@@ -1077,7 +1484,10 @@ if __name__ == "__main__":
         csv_path="data.csv",
         headless=True,
         save_delay=123,
+        mode="experimental",
         skip_existing=False,
+        request_delay_min_ms=111,
+        request_delay_max_ms=222,
     )
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         cfg.save_to_file(f.name)
@@ -1454,6 +1864,139 @@ if __name__ == "__main__":
             assert a9.run() is True
             assert len(a9.attempted_rows) == 3
             assert a9.backoffs == [2, 4]
+
+            # 11) Gaussian delay sampling and legacy request_delay_ms migration.
+            assert sample_request_delay_ms(0, 0) == 0
+            assert sample_request_delay_ms(500, 500) == 500
+            rng = random.Random(42)
+            samples = [sample_request_delay_ms(800, 300, rng=rng) for _ in range(1000)]
+            assert all(300 <= s <= 800 for s in samples)
+            mean_sample = sum(samples) / len(samples)
+            assert 520 <= mean_sample <= 580, f"unexpected mean: {mean_sample}"
+            center_count = sum(1 for s in samples if 425 <= s <= 675)
+            assert center_count > 600, f"expected bell-curve concentration, got {center_count}"
+
+            legacy_delay_cfg = Path(tmp2) / "legacy_delay.json"
+            legacy_delay_cfg.write_text(
+                json.dumps({"username": "bob", "request_delay_ms": 400}),
+                encoding="utf-8",
+            )
+            loaded_delay = LogbookConfig.load_from_file(str(legacy_delay_cfg))
+            assert loaded_delay.request_delay_min_ms == 400
+            assert loaded_delay.request_delay_max_ms == 400
+
+            # 12) Experimental mode: 429 Retry-After + transient refresh timeout,
+            # and silent HTTP 200 validation rejection.
+            class _FakeResp:
+                def __init__(self, status=200, body="ok", url="https://studentportal.ipb.ac.id/Kegiatan/LogAktivitasKampusMerdeka/Index/1", headers=None):
+                    self.status = status
+                    self._body = body
+                    self.url = url
+                    self.headers = headers or {}
+
+                def text(self):
+                    return self._body
+
+            class _FakeRequestCtx:
+                def __init__(self, responses):
+                    self._responses = list(responses)
+
+                def post(self, url, multipart=None, timeout=60000):
+                    nxt = self._responses.pop(0)
+                    if isinstance(nxt, Exception):
+                        raise nxt
+                    return nxt
+
+            class _FakeExpPage:
+                def __init__(self, responses):
+                    self.context = type("Ctx", (), {"request": _FakeRequestCtx(responses)})()
+
+            class _FakeExpBrowser:
+                def __init__(self, responses):
+                    self._page = _FakeExpPage(responses)
+
+                def new_page(self):
+                    return self._page
+
+            class _FakeExpAutomator(LogbookAutomator):
+                def __init__(self, *args, responses, refresh_results, **kwargs):
+                    super().__init__(*args, **kwargs)
+                    self._responses = responses
+                    self._refresh_results = list(refresh_results)
+                    self.backoffs: list[float] = []
+
+                def _launch_browser(self, p):
+                    return _FakeExpBrowser(self._responses)
+
+                def _login(self, page) -> bool:
+                    return True
+
+                def _navigate_to_logbook_index(self, page) -> bool:
+                    self._logbook_url = "https://studentportal.ipb.ac.id/Kegiatan/LogAktivitasKampusMerdeka/Index/1"
+                    return True
+
+                def _retry_backoff(self, seconds: float) -> bool:
+                    self.backoffs.append(seconds)
+                    return False
+
+                def _fetch_experimental_state(self, page):
+                    nxt = self._refresh_results.pop(0)
+                    if isinstance(nxt, Exception):
+                        raise nxt
+                    return nxt
+
+            exp_file = Path(tmp2) / "bukti.jpg"
+            exp_file.write_bytes(b"\xff\xd8\xff\xd9")
+            exp_row = {**sample_rows[0], "file": str(exp_file)}
+
+            def _make_exp_meta() -> dict:
+                return {
+                    "keys": set(),
+                    "meta": {
+                        "aktivitasId": "99",
+                        "token": "tok",
+                        "dosenList": [{"index": 0, "id": "1", "label": "Dr. Tester"}],
+                    },
+                }
+
+            exp_cfg = LogbookConfig(
+                username="u",
+                password="p",
+                dosen="Dr. Tester",
+                row_number="1",
+                semester="2026/2027 Semester Genap",
+                csv_path=str(csv_file),
+                mode="experimental",
+                request_delay_min_ms=0,
+                request_delay_max_ms=0,
+            )
+
+            a10 = _FakeExpAutomator(
+                exp_cfg,
+                entries=[(0, exp_row)],
+                responses=[
+                    _FakeResp(status=429, body="Too Many Requests", headers={"Retry-After": "7"}),
+                    _FakeResp(status=200, body="<table>saved</table>"),
+                ],
+                refresh_results=[
+                    _make_exp_meta(),
+                    RuntimeError("transient GET timeout\nCookie: SECRET"),
+                ],
+            )
+            assert a10.run() is True
+            assert a10.backoffs == [7.0]
+
+            a11 = _FakeExpAutomator(
+                exp_cfg,
+                entries=[(0, exp_row)],
+                responses=[
+                    _FakeResp(status=200, body='<span class="field-validation-error">Required</span>'),
+                ],
+                refresh_results=[_make_exp_meta()],
+            )
+            assert a11.run() is False
+            assert a11.last_summary.outcomes[0].status == "save_failed"
+            assert "validasi" in a11.last_summary.outcomes[0].error.lower()
     finally:
         sync_playwright = orig_sync_playwright  # type: ignore[assignment]
 
