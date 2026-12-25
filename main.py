@@ -17,6 +17,7 @@ def _prompt(label: str, default: str = "") -> str:
 
 def main() -> None:
     print("IPB Auto Logbook (CLI)\n")
+    skip_existing = _prompt("Skip baris yang sudah ada di portal? (y/n)", "y").lower() != "n"
     config = LogbookConfig(
         username=_prompt("Username"),
         password=getpass("Password: "),
@@ -24,6 +25,7 @@ def main() -> None:
         row_number=_prompt("Row Number"),
         semester=_prompt("Semester (e.g. 2026/2027 Semester Genap)"),
         csv_path=_prompt("CSV file", "data.csv"),
+        skip_existing=skip_existing,
     )
 
     automator = LogbookAutomator(
