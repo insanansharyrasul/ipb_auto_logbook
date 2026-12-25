@@ -621,15 +621,17 @@ class AppController(QObject):
             return
         try:
             config = LogbookConfig.load_from_file(path)  # password blank
-            # A hand-edited JSON file may store the row number as a number.
-            config.row_number = (
-                "" if config.row_number is None else str(config.row_number)
-            )
             self._config = config
             self._require_csv = True
             self.configChanged.emit()
             self.configLoaded.emit()
             self._log(f"Loaded config from {path} (re-enter password)")
+            if (
+                config.csv_path
+                and not self._has_unsaved_changes
+                and Path(resolve_to_absolute_path(config.csv_path)).is_file()
+            ):
+                self.loadCsv()
         except Exception as exc:
             self._log(f"Failed to load config: {exc}")
 
