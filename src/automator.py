@@ -10,8 +10,9 @@ import re
 import sys
 import threading
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from pathlib import Path
-from typing import Callable, Literal, Optional
+from typing import Callable, Iterable, Literal, Optional
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
@@ -110,6 +111,11 @@ def is_blank_row(row: dict[str, str]) -> bool:
     return all(not (row.get(col) or "").strip() for col in _DATA_FIELDS)
 
 
+def _option_error(column: str, value: str, options: Iterable[str]) -> str:
+    problem = f"nilai {column} '{value}' tidak dikenal" if value.strip() else f"kolom {column} kosong"
+    return f"{problem} (harus: {', '.join(options)})."
+
+
 def _detect_delimiter(content: str) -> str:
     """Detect CSV delimiter (comma, semicolon, or tab) silently."""
     lines = [line for line in content.splitlines() if line.strip()]
@@ -176,21 +182,15 @@ def read_csv_rows(path: str) -> CsvLoadResult:
         clean_tipe = clean_string(raw_tipe)
         if clean_tipe in TIPE_OPTIONS:
             row["tipe"] = clean_tipe
-        elif raw_tipe:
-            warnings.append(
-                f"Baris {row_num}: nilai tipe '{raw_tipe}' tidak dikenal "
-                f"(harus: {', '.join(TIPE_OPTIONS)})."
-            )
+        elif "tipe" not in missing:
+            warnings.append(f"Baris {row_num}: {_option_error('tipe', raw_tipe, TIPE_OPTIONS)}")
 
         raw_berita = row["berita"]
         clean_berita = clean_string(raw_berita)
         if clean_berita in BERITA_OPTIONS:
             row["berita"] = clean_berita
-        elif raw_berita:
-            warnings.append(
-                f"Baris {row_num}: nilai berita '{raw_berita}' tidak dikenal "
-                f"(harus: {', '.join(BERITA_OPTIONS)})."
-            )
+        elif "berita" not in missing:
+            warnings.append(f"Baris {row_num}: {_option_error('berita', raw_berita, BERITA_OPTIONS)}")
 
         rows.append(row)
 
@@ -516,6 +516,48 @@ class LogbookAutomator:
         for orig_idx, row in remaining:
             self._record_outcome(orig_idx, row, "unprocessed", reason)
 
+    def _row_error(self, row: dict[str, str]) -> str:
+        """First problem that would stop this row from being submitted, or ""."""
+        tanggal = row["tanggal"].strip()
+        try:
+            datetime.strptime(clean_string(tanggal), "%d/%m/%Y")
+        except ValueError:
+            return f"tanggal '{tanggal}' tidak valid (harus DD/MM/YYYY)."
+        for column in ("mulai", "selesai"):
+            try:
+                datetime.strptime(clean_string(row[column]), "%H:%M")
+            except ValueError:
+                return f"jam {column} '{row[column]}' tidak valid (harus HH:MM)."
+        if time_err := validate_entry_time(row["mulai"], row["selesai"]):
+            return time_err
+        for column, options in (("tipe", TIPE_OPTIONS), ("berita", BERITA_OPTIONS)):
+            if clean_string(row[column]) not in options:
+                return _option_error(column, row[column], options)
+        if not split_dosen(f"{self.config.dosen};{row.get('dosen', '')}"):
+            return "Dosen Penggerak belum diisi."
+        return self._validate_attachment(row["file"])[1]
+
+    def _drop_invalid_rows(
+        self, indexed_rows: list[tuple[int, dict[str, str]]]
+    ) -> list[tuple[int, dict[str, str]]]:
+        """Report every invalid row at once and return the rows that can be submitted."""
+        valid = []
+        problems: dict[str, list[str]] = {}
+        for orig_idx, row in indexed_rows:
+            if error := self._row_error(row):
+                problems.setdefault(error, []).append(str(orig_idx + 1))
+                self._record_outcome(orig_idx, row, "fill_failed", error)
+            else:
+                valid.append((orig_idx, row))
+        if problems:
+            self._log_cb(
+                f"⚠ {len(indexed_rows) - len(valid)} dari {len(indexed_rows)} baris "
+                "bermasalah dan tidak akan dikirim:"
+            )
+            for error, rows in problems.items():
+                self._log_cb(f"  Baris {', '.join(rows)}: {error}")
+        return valid
+
     def run(self) -> bool:
         """Execute the automation. Returns True only if all entries succeeded."""
         self._stop_flag.clear()
@@ -550,6 +592,15 @@ class LogbookAutomator:
         if total == 0:
             msg = "Tidak ada baris logbook untuk diproses."
             self._log_cb(f"⚠ {msg}")
+            self.last_summary.aborted = True
+            self.last_summary.abort_reason = msg
+            return False
+
+        indexed_rows = self._drop_invalid_rows(indexed_rows)
+        total = len(indexed_rows)
+        if total == 0:
+            msg = "Tidak ada baris yang bisa dikirim. Perbaiki CSV, lalu jalankan lagi."
+            self._log_cb(f"❌ {msg}")
             self.last_summary.aborted = True
             self.last_summary.abort_reason = msg
             return False
@@ -1028,25 +1079,9 @@ class LogbookAutomator:
     def _fill_entry(self, page, row: dict[str, str]) -> tuple[bool, str]:
         """Fill one form entry from a CSV row (keys: CSV_COLUMNS)."""
         try:
-            time_err = validate_entry_time(row["mulai"], row["selesai"])
-            if time_err:
-                self._log_cb(f"⚠ {time_err}")
-                return False, time_err
-
-            berita = BERITA_OPTIONS.get(clean_string(row["berita"]))
-            if not berita:
-                self._log_cb(f"Unknown berita type: {row['berita']}")
-                return False, f"Jenis berita tidak dikenal: '{row['berita']}'"
-
+            berita = BERITA_OPTIONS[clean_string(row["berita"])]
             names = split_dosen(f"{self.config.dosen};{row.get('dosen', '')}")
-            if not names:
-                self._log_cb("Dosen Penggerak belum diisi.")
-                return False, "Dosen Penggerak belum diisi"
-
             tipe = clean_string(row["tipe"])
-            if tipe not in TIPE_OPTIONS:
-                self._log_cb(f"Unknown tipe: {row['tipe']}")
-                return False, f"Tipe tidak dikenal: '{row['tipe']}'"
 
             resolved_file, file_err = self._validate_attachment(row["file"])
             if resolved_file is None:
@@ -1284,32 +1319,9 @@ class LogbookAutomator:
             self._progress_cb(pos, total, f"Posting entry {pos + 1}/{total}{suffix}...")
             self._log_cb(f"Entry {pos + 1}/{total}{suffix}: {row['keterangan']}")
 
-            time_err = validate_entry_time(row["mulai"], row["selesai"])
-            if time_err:
-                self._log_cb(f"⚠ {time_err}")
-                self._record_outcome(orig_idx, row, "fill_failed", time_err)
-                continue
-
-            berita_id = BERITA_IDS.get(clean_string(row["berita"]))
-            if not berita_id:
-                err = f"Jenis berita tidak dikenal: '{row['berita']}'"
-                self._log_cb(err)
-                self._record_outcome(orig_idx, row, "fill_failed", err)
-                continue
-
+            berita_id = BERITA_IDS[clean_string(row["berita"])]
             tipe_key = clean_string(row["tipe"])
-            if tipe_key not in TIPE_LURING_VALUES:
-                err = f"Tipe tidak dikenal: '{row['tipe']}'"
-                self._log_cb(err)
-                self._record_outcome(orig_idx, row, "fill_failed", err)
-                continue
-
             names = split_dosen(f"{self.config.dosen};{row.get('dosen', '')}")
-            if not names:
-                err = "Dosen Penggerak belum diisi"
-                self._log_cb(err)
-                self._record_outcome(orig_idx, row, "fill_failed", err)
-                continue
 
             matched_dosen, dosen_err = self._resolve_dosen_indices(names, meta["dosenList"])
             if dosen_err:
@@ -1627,6 +1639,9 @@ if __name__ == "__main__":
 
         def _launch_browser(self, p):
             return _FakeBrowser()
+
+        def _row_error(self, row) -> str:
+            return ""
 
         def _pause(self) -> None:
             self.pauses += 1
@@ -1985,6 +2000,26 @@ if __name__ == "__main__":
             )
             assert a10.run() is True
             assert a10.backoffs == [7.0]
+
+            exp_rows = [{**row, "file": str(exp_file)} for row in sample_rows[:3]]
+
+            # Invalid rows are reported together, before any browser opens.
+            logs: list[str] = []
+            blank_berita = [{**row, "berita": ""} for row in exp_rows]
+            a12 = LogbookAutomator(exp_cfg, entries=list(enumerate(blank_berita)), log_callback=logs.append)
+            a12._launch_browser = None  # type: ignore[assignment]
+            assert a12.run() is False
+            assert any("Baris 1, 2, 3: kolom berita kosong" in line for line in logs), logs
+            for change, expected in (
+                ({"tanggal": "31/02/2026"}, "tanggal"),
+                ({"mulai": "9.00"}, "jam mulai"),
+                ({"selesai": "08:00"}, "Jam selesai"),
+                ({"tipe": "wfh"}, "tipe 'wfh'"),
+                ({"file": "tidak_ada.png"}, "File tidak ditemukan"),
+                ({}, ""),
+            ):
+                error = a12._row_error({**exp_row, **change})
+                assert expected in error and bool(error) == bool(change), error
 
             a11 = _FakeExpAutomator(
                 exp_cfg,
