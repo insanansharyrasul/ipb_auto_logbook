@@ -71,7 +71,7 @@ For the desktop app:
 
 1. Extract the archive into its own folder.
 2. Run `IPB-Auto-Logbook`.
-3. Fill in the **Config** tab, then start from the **Run** tab. A sample `data.csv` and `files/` folder are included.
+3. In the **Isi Logbook** tab, log in, pick your activity and CSV, then press **Start**. **Buka folder data** opens the folder with a sample `data.csv` and `files/`.
 
 For the Chrome Extension, extract it and follow [Option 2](#option-2-chrome-extension-recommended), selecting the extracted folder.
 
@@ -159,14 +159,13 @@ python gui_app.py
 uv run python gui_app.py
 ```
 
-The desktop app will open with 4 main tabs:
+The desktop app will open with 3 main tabs:
 
 | Tab                    | Usage                                                                                          |
 | :--------------------- | :--------------------------------------------------------------------------------------------- |
-| **Config**       | Enter portal credentials, mentor name, row number, academic semester, and select the CSV file. |
+| **Isi Logbook**  | Log in, pick your activity and mentors from the portal's list, select the CSV file, then start or stop the run and follow its log. |
 | **Logbook Data** | View and edit your logbook entries directly inside an interactive, visual table.               |
-| **Run**          | Start or stop the automation process with a visual progress bar and real-time activity logs.   |
-| **About**        | Version details, project maintainers, and license.                                             |
+| **Tutorial & About** | How to use the app, common problems, project maintainers, and license.                     |
 
 ---
 
@@ -214,7 +213,7 @@ The CLI will prompt you for configuration values step-by-step:
 
 ## Configuration Guide
 
-Use the following guidelines to enter configurations so the automator can find the correct activity row:
+The desktop app reads these values from the portal after you log in. For the CLI and the Chrome extension, enter them yourself:
 
 | Config Field                 | Where to find it in the Student Portal                                                                                          | Example Input                          |
 | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------- |

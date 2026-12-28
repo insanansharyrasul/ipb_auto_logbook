@@ -20,10 +20,9 @@ ApplicationWindow {
     property int currentTab: 0
 
     readonly property var tabs: [
-        { label: "Configuration", icon: "icons/settings.svg" },
+        { label: "Isi Logbook", icon: "icons/play.svg" },
         { label: "Logbook Data", icon: "icons/table.svg" },
-        { label: "Run", icon: "icons/play.svg" },
-        { label: "About", icon: "icons/info.svg" }
+        { label: "Tutorial & About", icon: "icons/info.svg" }
     ]
 
     onClosing: Controller.shutdown()
@@ -46,7 +45,7 @@ ApplicationWindow {
                     required property int index
                     required property var modelData
 
-                    readonly property bool tabEnabled: index === 2 || !Controller.running
+                    readonly property bool tabEnabled: index === 0 || !Controller.running
                     readonly property bool active: window.currentTab === index
 
                     Layout.fillHeight: true
@@ -109,13 +108,10 @@ ApplicationWindow {
         anchors.fill: parent
         currentIndex: window.currentTab
 
-        ConfigPage {
-            onRequestOpenConfigTab: window.currentTab = 0
-        }
-        DataPage {}
         RunPage {
             onRequestOpenDataTab: window.currentTab = 1
         }
+        DataPage {}
         AboutPage {}
     }
 }
