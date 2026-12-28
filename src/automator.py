@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Literal, Optional
 
-from playwright.sync_api import Error as PlaywrightError, sync_playwright
+from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 # Frozen builds default Playwright to browsers inside the bundle (none are shipped);
 # an empty value restores the per-user cache. Must run before sync_playwright().
@@ -244,6 +244,10 @@ def clean_string(string: str) -> str:
 def _short_error(exc: Exception) -> str:
     """Return a single-line error summary without Playwright's verbose call log or cookies."""
     first_line = str(exc).splitlines()[0] if str(exc) else ""
+    if re.match(r"(Page\.(goto|wait_for_url)|APIRequestContext\.\w+): Timeout", first_line):
+        return "Portal IPB terlalu lama merespons. Coba lagi sebentar lagi."
+    if match := re.search(r"net::ERR_\w+", first_line):
+        return f"Tidak bisa terhubung ke portal IPB ({match[0]}). Cek koneksi internet."
     return f"{type(exc).__name__}: {first_line}" if first_line else type(exc).__name__
 
 
@@ -790,12 +794,12 @@ class LogbookAutomator:
             return False
         for attempt in range(2):
             try:
-                page.goto(self._logbook_url, timeout=60000)
+                page.goto(self._logbook_url, wait_until="domcontentloaded", timeout=60000)
                 if self._is_session_expired(page):
                     self._log_cb("🔄 Sesi portal habis, login ulang...")
                     if not self._login(page):
                         return False
-                    page.goto(self._logbook_url, timeout=60000)
+                    page.goto(self._logbook_url, wait_until="domcontentloaded", timeout=60000)
                 self._existing_keys = self._read_existing_keys_from_page(page)
                 return True
             except Exception as exc:
@@ -820,28 +824,55 @@ class LogbookAutomator:
             f"or run `playwright install chromium`. Last error: {error}"
         )
 
+    def _goto(self, page, url: str) -> None:
+        """Open a portal page, retrying because the portal sometimes stalls for one request."""
+        for attempt in range(3):
+            try:
+                # Not "load": one stalled image on the portal would block the whole run.
+                page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                return
+            except PlaywrightError as exc:
+                if attempt == 2 or self._stop_flag.is_set():
+                    raise
+                self._log_cb(f"⚠ {_short_error(exc)} Mencoba lagi ({attempt + 1}/2)...")
+                if self._retry_backoff(2):
+                    raise
+
     def _login(self, page) -> bool:
-        for attempt in range(2):
+        for attempt in range(3):
             self._log_cb("Logging in..." if attempt == 0 else "🔄 Mencoba login ulang...")
             try:
-                page.goto(self.PORTAL_LOGIN, timeout=30000)
-                page.get_by_placeholder("Username").fill(self.config.username)
-                page.get_by_placeholder("Password").fill(self.config.password)
-                page.get_by_role("button", name="Masuk").click()
-                page.wait_for_url(self.PORTAL_HOME, timeout=20000)
+                page.goto(self.PORTAL_LOGIN, wait_until="domcontentloaded", timeout=30000)
+                # A retry can find the previous attempt already signed in.
+                if "/Account/Login" in page.url:
+                    page.get_by_placeholder("Username").fill(self.config.username)
+                    page.get_by_placeholder("Password").fill(self.config.password)
+                    page.get_by_role("button", name="Masuk").click(no_wait_after=True)
+                    if not self._wait_signed_in(page):
+                        self._log_cb("❌ Login failed: Username atau password Anda salah.")
+                        return False
                 self._log_cb("✅ Login successful")
                 return True
-            except Exception:
-                error = page.get_by_text("Login gagal. Username atau password Anda salah.")
-                try:
-                    error.wait_for(state="visible", timeout=2000)
-                    self._log_cb("❌ Login failed: Username atau password Anda salah.")
+            except Exception as exc:
+                reason = _short_error(exc)
+                if attempt == 2 or self._retry_backoff(2):
+                    break
+                self._log_cb(f"⚠ {reason}")
+        self._log_cb(f"❌ Login failed: {reason}")
+        return False
+
+    def _wait_signed_in(self, page) -> bool:
+        """True once the home page opens, False when the portal rejects the password."""
+        error = page.get_by_text("Login gagal. Username atau password Anda salah.")
+        for second in range(45):
+            try:
+                page.wait_for_url(self.PORTAL_HOME, wait_until="domcontentloaded", timeout=1000)
+                return True
+            except PlaywrightTimeoutError:
+                if error.is_visible():
                     return False
-                except Exception:
-                    if attempt == 0 and not self._retry_backoff(2):
-                        continue
-                    self._log_cb("❌ Login failed: Could not reach portal.")
-                    return False
+                if second == 44 or self._stop_flag.is_set():
+                    raise
         return False
 
     def _activity_row(self, page):
@@ -863,7 +894,7 @@ class LogbookAutomator:
         try:
             if clean_string(self.config.mode) != "experimental":
                 self._pause()
-            page.goto(self.PORTAL_AKTIVITAS, timeout=30000)
+            self._goto(page, self.PORTAL_AKTIVITAS)
             activity_url = page.url
             row = self._activity_row(page)
             try:
@@ -877,7 +908,7 @@ class LogbookAutomator:
             if clean_string(self.config.mode) != "experimental":
                 self._pause()
             row.get_by_role("link").nth(2).click()
-            page.wait_for_url(lambda url: url != activity_url, timeout=30000)
+            page.wait_for_url(lambda url: url != activity_url, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_load_state("domcontentloaded", timeout=30000)
             self._logbook_url = page.url
             if self.config.skip_existing:
@@ -934,7 +965,7 @@ class LogbookAutomator:
         try:
             for attempt in range(4):
                 try:
-                    page.goto(self._logbook_url, timeout=60000)
+                    page.goto(self._logbook_url, wait_until="domcontentloaded", timeout=60000)
                     break
                 except PlaywrightError as exc:
                     if "net::ERR_ABORTED" not in str(exc) or attempt == 3:
@@ -946,7 +977,7 @@ class LogbookAutomator:
                 self._log_cb("🔄 Sesi portal habis, login ulang...")
                 if not self._login(page):
                     return False
-                page.goto(self._logbook_url, timeout=60000)
+                page.goto(self._logbook_url, wait_until="domcontentloaded", timeout=60000)
             page.locator(self.TAMBAH_SELECTOR).first.wait_for(state="visible", timeout=60000)
             page.locator(self.TAMBAH_SELECTOR).first.click()
             page.get_by_placeholder("Tanggal").wait_for(state="visible", timeout=30000)
@@ -1794,6 +1825,8 @@ if __name__ == "__main__":
             assert validate_entry_time("09:00", "17:00") is None
             assert validate_entry_time("19:00", "00:00") is not None
             assert validate_entry_time("15:00", "15:00") is not None
+            assert _short_error(PlaywrightError("Page.goto: Timeout 30000ms exceeded.")).startswith("Portal IPB")
+            assert "ERR_NAME" in _short_error(PlaywrightError("Page.goto: net::ERR_NAME_NOT_RESOLVED at x"))
             assert _short_error(
                 RuntimeError("Timeout 60000ms exceeded.\nCall log:\n  - cookie: SECRET")
             ) == "RuntimeError: Timeout 60000ms exceeded."
@@ -2011,6 +2044,34 @@ if __name__ == "__main__":
     selection_errors: list[str] = []
     with sync_playwright() as p:
         page = LogbookAutomator(LogbookConfig(headless=True))._launch_browser(p).new_page()
+        stalled = []
+
+        def portal(route):
+            request = route.request
+            if request.resource_type == "image":
+                stalled.append(route)
+                return
+            rejected = request.method == "POST" and "salah" in (request.post_data or "")
+            body = "<p>Login gagal. Username atau password Anda salah.</p>" if rejected else ""
+            if request.method == "POST" and not rejected:
+                # Playwright does not follow a redirect from a mocked response.
+                route.fulfill(content_type="text/html", body="<script>location = '/'</script>")
+                return
+            route.fulfill(content_type="text/html", body=f"""{body}<img src=/stalled.png><form method=post>
+              <input placeholder=Username name=u><input placeholder=Password name=p><button>Masuk</button></form>""")
+
+        for password, signed_in in (("benar", True), ("salah", False)):
+            login_page = page.context.browser.new_page()
+            login_page.route("**/*", portal)
+            lines: list[str] = []
+            login = LogbookAutomator(LogbookConfig(username="u", password=password), log_callback=lines.append)
+            assert login._login(login_page) is signed_in, lines
+            assert len(lines) == 2, f"no retry needed: {lines}"
+            for route in stalled:
+                route.abort()
+            stalled.clear()
+            login_page.close()
+
         activity_rows = "".join(
             f"""<tr>
               <td class="text-center"> {no} </td><td>{sem}</td><td>Magang</td><td>Non-Kompetisi</td>
