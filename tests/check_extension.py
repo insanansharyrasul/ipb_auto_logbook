@@ -88,6 +88,9 @@ def run_case(portal, start_url=AKTIVITAS, restarts=0, proof="bukti.png"):
         page.locator("#file-count", has_text="1 berkas").wait_for(state="attached")
         page.locator("#csv-file").set_input_files({"name": "d.csv", "mimeType": "text/csv", "buffer": CSV.encode()})
         for _ in range(restarts + 1):
+            page.locator("#start-btn:enabled", has_text="Mulai").wait_for()
+            # A restart keeps showing the previous result until the click is handled.
+            page.locator("#status-text").evaluate("el => { el.textContent = '' }")
             page.locator("#start-btn:enabled", has_text="Mulai").click()
             status = page.locator("#status-text", has_text=re.compile("🎉|❌"))
             status.wait_for(timeout=50000)
