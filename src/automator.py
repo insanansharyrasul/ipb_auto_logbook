@@ -845,16 +845,39 @@ class LogbookAutomator:
         return False
 
     def _activity_row(self, page):
-        """Rows whose No and Tahun Semester cells each equal the configured value."""
+        """Rows whose No and Tahun Semester cells equal the configured values.
+
+        The word "Semester" is optional: "2026/2027 Ganjil" matches "2026/2027 Semester Ganjil".
+        """
 
         def whole_cell(value: str) -> re.Pattern[str]:
-            words = r"\s+".join(map(re.escape, value.split()))
-            return re.compile(rf"^\s*{words}\s*$", re.IGNORECASE)
+            words = [re.escape(w) for w in value.split() if w.lower() != "semester"]
+            pattern = r"\s+(?:semester\s+)?".join(words)
+            return re.compile(rf"^\s*(?:semester\s+)?{pattern}\s*$", re.IGNORECASE)
 
         return (
             page.get_by_role("row")
             .filter(has=page.locator("td:first-child", has_text=whole_cell(self.config.row_number)))
             .filter(has=page.locator("td:nth-child(2)", has_text=whole_cell(self.config.semester)))
+        )
+
+    def _activity_error(self, page) -> str:
+        """Explain why the configured activity did not match exactly one row."""
+        wanted = f"No '{self.config.row_number}' dan Tahun Semester '{self.config.semester}'"
+        found = self._activity_row(page).count()
+        if found > 1:
+            return f"Ada {found} aktivitas dengan {wanted}; harus tepat satu."
+        # The second table on the page lists rejected and deleted activities.
+        cells = page.locator("table").first.locator("tbody tr").evaluate_all(
+            r"""trs => trs.filter(tr => tr.cells.length > 1).map(tr =>
+              [tr.cells[0], tr.cells[1]].map(c => c.innerText.trim().replace(/\s+/g, ' ')))"""
+        ) if page.locator("table").count() else []
+        if not cells:
+            return "Halaman Aktivitas tidak berisi aktivitas. Periksa daftar aktivitas di portal."
+        available = ", ".join(f"No {no} ({semester})" for no, semester in cells)
+        return (
+            f"Aktivitas dengan {wanted} tidak ditemukan. Yang ada di portal: {available}. "
+            "Sesuaikan Row Number dan Semester di tab Configuration."
         )
 
     def _navigate_to_logbook_index(self, page) -> bool:
@@ -867,12 +890,9 @@ class LogbookAutomator:
             activity_url = page.url
             row = self._activity_row(page)
             try:
-                row.wait_for()  # strict: raises unless exactly one row matches
-            except PlaywrightError as e:
-                self._log_cb(
-                    f"❌ Harus ada tepat satu aktivitas dengan No '{self.config.row_number}' "
-                    f"dan Tahun Semester '{self.config.semester}': {e}"
-                )
+                row.wait_for(timeout=10000)  # strict: raises unless exactly one row matches
+            except PlaywrightError:
+                self._log_cb(f"❌ {self._activity_error(page)}")
                 return False
             if clean_string(self.config.mode) != "experimental":
                 self._pause()
@@ -2045,6 +2065,9 @@ if __name__ == "__main__":
             ("1", "2026/2027", 0),
             ("5", genap, 2),
             ("4", genap, 1),
+            ("1", "2026/2027 Genap", 1),
+            ("2", "2025/2026  ganjil", 1),
+            ("1", "2026/2027 Ganjil", 0),
             ("4", "4", 0),
             ("4", "27", 0),
             ("4", "Magang", 0),
@@ -2053,6 +2076,14 @@ if __name__ == "__main__":
             count = matcher._activity_row(page).count()
             if count != expected:
                 selection_errors.append(f"{no} / {sem}: expected {expected} matches, got {count}")
+
+        missing = LogbookAutomator(LogbookConfig(row_number="9", semester=genap))._activity_error(page)
+        assert "tidak ditemukan" in missing and f"No 2 ({ganjil})" in missing, missing
+        double = LogbookAutomator(LogbookConfig(row_number="5", semester=genap))._activity_error(page)
+        assert "Ada 2 aktivitas" in double, double
+        page.set_content("<p>Kosong</p>")
+        empty = LogbookAutomator(LogbookConfig(row_number="9", semester=genap))._activity_error(page)
+        assert "tidak berisi aktivitas" in empty, empty
 
     assert not selection_errors, "\n" + "\n".join(selection_errors)
 

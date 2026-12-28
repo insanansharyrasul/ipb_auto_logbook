@@ -66,7 +66,7 @@ class Portal:
           <div id=modal></div><template id=t>{form}</template>"""
 
 
-def run_case(portal, start_url=AKTIVITAS, restarts=0, proof="bukti.png"):
+def run_case(portal, start_url=AKTIVITAS, restarts=0, proof="bukti.png", semester=GENAP):
     """Drive the panel like a user; return the final status text."""
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         extension = Path(tmp) / "extension"
@@ -83,7 +83,7 @@ def run_case(portal, start_url=AKTIVITAS, restarts=0, proof="bukti.png"):
         page.locator(".fab").click()
         page.locator("#dosen-input").fill("Dosen A")
         page.locator("#row-input").fill("1")
-        page.locator("#semester-input").fill(GENAP)
+        page.locator("#semester-input").fill(semester)
         page.locator("#proof-files").set_input_files({"name": proof, "mimeType": "image/png", "buffer": b"x"})
         page.locator("#file-count", has_text="1 berkas").wait_for(state="attached")
         page.locator("#csv-file").set_input_files({"name": "d.csv", "mimeType": "text/csv", "buffer": CSV.encode()})
@@ -115,6 +115,8 @@ CASES = [
     ("lost save stops the run", Portal(["ok", "lost"]), False, ["Task 1"], 2, {}),
     ("restart retries the lost entry", Portal(["ok", "lost"]), True, ALL, 4, {"restarts": 1}),
     ("start inside another logbook", Portal(), True, ALL, 3, {"start_url": PORTAL + LOG + "2"}),
+    ("semester without the word Semester", Portal(), True, ALL, 3, {"semester": "2026/2027 genap"}),
+    ("other semester is not opened", Portal(), False, [], 0, {"semester": "2026/2027 Ganjil"}),
     ("missing proof is not submitted", Portal(), False, [], 0, {"proof": "other.png"}),
 ]
 
