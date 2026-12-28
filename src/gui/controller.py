@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import json
+import re
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -13,10 +15,13 @@ from PyQt6.QtCore import (
     QObject,
     QThread,
     Qt,
+    QUrl,
     pyqtProperty,
     pyqtSignal,
     pyqtSlot,
 )
+from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from src.automator import (
@@ -43,6 +48,13 @@ _FAILED_SELECTED_ROLE = _ROLE0 + len(CSV_COLUMNS) + 3
 _DEFAULTS = {"tipe": "offline", "berita": "kegiatan"}
 _CSV_FILTERS = ["CSV files (*.csv)", "All files (*)"]
 _JSON_FILTERS = ["JSON files (*.json)", "All files (*)"]
+_REPO = "insanansharyrasul/ipb_auto_logbook"
+
+
+def _is_newer(tag: str, current: str) -> bool:
+    """Whether a release tag such as v3.10.0 is newer than the running version."""
+    new, old = ([int(n) for n in re.findall(r"\d+", v)] for v in (tag, current))
+    return new > old
 
 
 def _norm_csv_path(path: str) -> str:
@@ -486,6 +498,7 @@ class AppController(QObject):
     logTextChanged = pyqtSignal()
     dataMessageChanged = pyqtSignal()
     unsavedChangesChanged = pyqtSignal()
+    updateChanged = pyqtSignal()
 
     username = _config_prop(str, "username", configChanged)
     password = _config_prop(str, "password", configChanged)
@@ -522,6 +535,35 @@ class AppController(QObject):
         self._failed_entries = FailedEntriesModel()
         self._rows_model.modified.connect(self._mark_unsaved)
         self._rows_model.rowFieldEdited.connect(self._on_row_field_edited)
+        self._update_version = ""
+
+    @pyqtProperty(str, notify=updateChanged)
+    def updateVersion(self) -> str:
+        return self._update_version
+
+    def check_for_updates(self, current: str) -> None:
+        """Ask GitHub for the latest release. Failing is fine: the app works without it."""
+        self._network = QNetworkAccessManager(self)
+        request = QNetworkRequest(QUrl(f"https://api.github.com/repos/{_REPO}/releases/latest"))
+        request.setTransferTimeout(10000)
+        reply = self._network.get(request)
+        reply.finished.connect(lambda: self._on_release(reply, current))
+
+    def _on_release(self, reply: QNetworkReply, current: str) -> None:
+        reply.deleteLater()
+        if reply.error() != QNetworkReply.NetworkError.NoError:
+            return
+        try:
+            tag = str(json.loads(bytes(reply.readAll()))["tag_name"])
+        except (ValueError, KeyError, TypeError):
+            return
+        if _is_newer(tag, current):
+            self._update_version = tag
+            self.updateChanged.emit()
+
+    @pyqtSlot()
+    def openDownloadPage(self) -> None:
+        QDesktopServices.openUrl(QUrl(f"https://github.com/{_REPO}/releases/latest"))
 
     @pyqtProperty("QVariantMap", notify=configChanged)
     def configErrors(self) -> dict[str, str]:
@@ -1026,6 +1068,8 @@ if __name__ == "__main__":
     _app = QApplication([])
 
     ctrl = AppController()
+    assert _is_newer("v3.10.0", "3.9.1") and not _is_newer("v3.7.0", "3.7.0")
+    assert not _is_newer("latest", "3.7.0")
     ctrl.username = ctrl.password = ctrl.rowNumber = ctrl.semester = "  "
     assert set(ctrl.configErrors) == {"username", "password", "rowNumber", "semester"}
     ctrl.username = "demo"
