@@ -1175,10 +1175,12 @@ class LogbookAutomator:
         seen_idx: set[int] = set()
         for name in requested_names:
             needle = name.strip().lower()
-            found = next(
-                (d for d in dosen_list if needle in d["label"].lower()),
-                None,
-            )
+            candidates = [d for d in dosen_list if needle in d["label"].lower()]
+            exact = [d for d in candidates if d["label"].strip().lower() == needle]
+            if len(candidates) > 1 and not exact:
+                options = ", ".join(d["label"] for d in candidates)
+                return [], f"Dosen Penggerak '{name}' cocok dengan beberapa nama: {options}."
+            found = next(iter(exact or candidates), None)
             if found is None:
                 available = ", ".join(d["label"] for d in dosen_list) or "(kosong)"
                 return [], f"Dosen Penggerak '{name}' tidak ditemukan (tersedia: {available})."
@@ -1797,6 +1799,11 @@ if __name__ == "__main__":
             assert _short_error(
                 RuntimeError("Timeout 60000ms exceeded.\nCall log:\n  - cookie: SECRET")
             ) == "RuntimeError: Timeout 60000ms exceeded."
+
+            matched, err = LogbookAutomator(LogbookConfig())._resolve_dosen_indices(
+                ["Budi"], [{"index": 0, "label": "Budi A"}, {"index": 1, "label": "Budi B"}]
+            )
+            assert matched == [] and "beberapa nama" in err
 
             # 8) skip_existing skips entries already present in _existing_keys.
             class _FakeSkipAutomator(_FakeAutomator):
