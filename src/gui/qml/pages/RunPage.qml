@@ -96,6 +96,8 @@ Item {
 
         WheelHandler {
             target: null
+            // Wayland marks two-finger scrolling as synthesized, which is ignored unless TouchPad is accepted.
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: function(ev) {
                 if (failedHover.hovered)
                     return
@@ -482,6 +484,7 @@ Item {
 
                         WheelHandler {
                             target: null
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                             onWheel: function(ev) {
                                 var dy = ev.pixelDelta.y !== 0 ? ev.pixelDelta.y : ev.angleDelta.y * 0.5
                                 page.scrollNested(failedList, dy, "failed")
