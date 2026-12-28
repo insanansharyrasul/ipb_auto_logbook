@@ -50,6 +50,7 @@ _BULAN_ID = {
     "11": "November",
     "12": "Desember",
 }
+_NOT_LISTED = "Portal menerima entri, tetapi entri tidak ada di daftar logbook. Periksa di portal sebelum mencoba lagi."
 _BLOCKED_ANALYTICS_HOSTS = ("google-analytics.com", "googletagmanager.com")
 
 
@@ -1257,7 +1258,7 @@ class LogbookAutomator:
             dosenList
           };
         }""", rt.text())
-        return {"keys": set(state["keys"]), "meta": meta}
+        return {"keys": set(state["keys"]), "count": len(state["keys"]), "meta": meta}
 
     def _resolve_dosen_indices(
         self, requested_names: list[str], dosen_list: list[dict]
@@ -1319,10 +1320,47 @@ class LogbookAutomator:
             return float(5 * attempt)
         return float(2 * attempt)
 
+    def _unconfirmed_rows(
+        self, page, posted: list[tuple[int, Optional[str]]], count_before: int
+    ) -> set[int]:
+        """Row indices the portal accepted but does not list."""
+        state = self._safe_refresh_experimental_state(page)
+        if state is None:
+            self._log_cb("⚠ Daftar di portal tidak bisa dibaca; periksa sendiri apakah entri sudah tersimpan.")
+            return set()
+        # Count first: the portal may format a description differently from the CSV.
+        if state["count"] - count_before >= len(posted):
+            return set()
+        return {idx for idx, key in posted if key not in state["keys"]}
+
     def _run_experimental(
         self, page, indexed_rows: list[tuple[int, dict[str, str]]]
     ) -> bool:
-        """Fast direct HTTP POST mode with read-before-retry and Gaussian rate pacing."""
+        """Post every row, then confirm against the portal's own list."""
+        posted: list[tuple[int, Optional[str]]] = []
+        state = self._start_experimental(page)
+        if state is None:
+            return False
+        ok = self._post_rows(page, indexed_rows, state, posted)
+        # The first post is confirmed as soon as it is sent.
+        unconfirmed = self._unconfirmed_rows(page, posted, state["count"]) if len(posted) > 1 else set()
+        for outcome in self.last_summary.outcomes:
+            if outcome.row_index in unconfirmed:
+                outcome.status, outcome.error = "save_failed", _NOT_LISTED
+                self._log_cb(f"❌ Baris {outcome.row_index + 1}: {_NOT_LISTED}")
+                self._entry_cb(outcome)
+        if not ok or unconfirmed:
+            if not self.last_summary.aborted:
+                self._log_cb(
+                    f"⚠ Selesai dengan {self.last_summary.succeeded_count} berhasil, "
+                    f"{len(self.last_summary.failed_outcomes)} gagal."
+                )
+            return False
+        self._log_cb("All entries submitted.")
+        return True
+
+    def _start_experimental(self, page) -> Optional[dict]:
+        """Log in, open the logbook and read its rows and form metadata."""
         min_delay_ms = max(0, int(self.config.request_delay_min_ms))
         max_delay_ms = max(0, int(self.config.request_delay_max_ms))
         if min_delay_ms > max_delay_ms:
@@ -1338,15 +1376,29 @@ class LogbookAutomator:
         if not (self._login(page) and self._navigate_to_logbook_index(page)):
             self.last_summary.aborted = True
             self.last_summary.abort_reason = "Login atau navigasi ke halaman logbook gagal."
-            return False
+            return None
 
         state = self._safe_refresh_experimental_state(page)
         if state is None:
             self.last_summary.aborted = True
             self.last_summary.abort_reason = "Gagal membaca metadata form logbook."
-            return False
+            return None
 
         self._existing_keys = state["keys"]
+        return state
+
+    def _post_rows(
+        self,
+        page,
+        indexed_rows: list[tuple[int, dict[str, str]]],
+        state: dict,
+        posted: list[tuple[int, Optional[str]]],
+    ) -> bool:
+        """Fast direct HTTP POST with read-before-retry and Gaussian rate pacing."""
+        min_delay_ms, max_delay_ms = sorted(
+            max(0, int(ms))
+            for ms in (self.config.request_delay_min_ms, self.config.request_delay_max_ms)
+        )
         meta = state["meta"]
         total = len(indexed_rows)
         file_cache: dict[Path, dict] = {}
@@ -1510,6 +1562,13 @@ class LogbookAutomator:
                         saved = True
                         break
 
+            if saved:
+                posted.append((orig_idx, entry_key))
+                # Without this check a changed portal form could lose every row silently.
+                if len(posted) == 1 and self._unconfirmed_rows(page, posted, state["count"]):
+                    posted.clear()
+                    saved, last_err = False, _NOT_LISTED
+
             if not saved:
                 self._log_cb(f"❌ Gagal menyimpan baris {orig_idx + 1}: {last_err}")
                 self._record_outcome(orig_idx, row, "save_failed", last_err)
@@ -1531,14 +1590,6 @@ class LogbookAutomator:
                     return False
 
         self._progress_cb(total, total, "Done!")
-        if self.last_summary.all_succeeded:
-            self._log_cb("All entries submitted.")
-        else:
-            failed_count = len(self.last_summary.failed_outcomes)
-            self._log_cb(
-                f"⚠ Selesai dengan {self.last_summary.succeeded_count} berhasil, "
-                f"{failed_count} gagal."
-            )
         return self.last_summary.all_succeeded
 
 
@@ -2042,9 +2093,10 @@ if __name__ == "__main__":
             exp_file.write_bytes(b"\xff\xd8\xff\xd9")
             exp_row = {**sample_rows[0], "file": str(exp_file)}
 
-            def _make_exp_meta() -> dict:
+            def _make_exp_meta(*saved: dict) -> dict:
                 return {
-                    "keys": set(),
+                    "keys": {portal_entry_key(row) for row in saved},
+                    "count": len(saved),
                     "meta": {
                         "aktivitasId": "99",
                         "token": "tok",
@@ -2074,6 +2126,7 @@ if __name__ == "__main__":
                 refresh_results=[
                     _make_exp_meta(),
                     RuntimeError("transient GET timeout\nCookie: SECRET"),
+                    _make_exp_meta(exp_row),
                 ],
             )
             assert a10.run() is True
@@ -2110,6 +2163,33 @@ if __name__ == "__main__":
             assert a11.run() is False
             assert a11.last_summary.outcomes[0].status == "save_failed"
             assert "validasi" in a11.last_summary.outcomes[0].error.lower()
+
+            # Experimental mode trusts the portal's list, not the POST response.
+            exp_rows = [{**row, "file": str(exp_file)} for row in sample_rows[:3]]
+
+            def _run_exp(rows, refresh_results):
+                events: list[tuple[int, str]] = []
+                automator = _FakeExpAutomator(
+                    exp_cfg,
+                    entries=list(enumerate(rows)),
+                    responses=[_FakeResp() for _ in rows],
+                    refresh_results=refresh_results,
+                    entry_callback=lambda o: events.append((o.row_index, o.status)),
+                )
+                ok = automator.run()
+                return ok, [o.status for o in automator.last_summary.outcomes], events
+
+            ok, statuses, _ = _run_exp(
+                exp_rows, [_make_exp_meta(), _make_exp_meta(exp_rows[0]), _make_exp_meta(*exp_rows)]
+            )
+            assert ok and statuses == ["succeeded"] * 3
+            ok, statuses, events = _run_exp(
+                exp_rows, [_make_exp_meta(), _make_exp_meta(exp_rows[0]), _make_exp_meta(*exp_rows[::2])]
+            )
+            assert not ok and statuses == ["succeeded", "save_failed", "succeeded"]
+            assert events[-1] == (1, "save_failed")
+            ok, statuses, _ = _run_exp(exp_rows, [_make_exp_meta(), _make_exp_meta()])
+            assert not ok and statuses == ["save_failed", "unprocessed", "unprocessed"]
     finally:
         sync_playwright = orig_sync_playwright  # type: ignore[assignment]
 
