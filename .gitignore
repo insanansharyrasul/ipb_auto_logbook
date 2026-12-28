@@ -8,6 +8,7 @@ env/
 .DS_Store
 .omo
 uv.lock
+IPB-Auto-Logbook-Setup.exe
 
 # Ignore everything inside files/ But explicitly allow example file
 files/*

@@ -215,11 +215,19 @@ def read_csv_rows(path: str) -> CsvLoadResult:
 def _base_dir() -> Path:
     """Directory that holds user data (data.csv, files/).
 
-    Frozen exe: the folder the .exe sits in, so users edit data next to it.
+    Installed with the Windows setup file: Documents, so updates never touch it.
+    Extracted from an archive: the folder the .exe sits in.
     Dev: the project root.
     """
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
+        folder = Path(sys.executable).parent
+        # Only the setup file puts an uninstaller next to the exe.
+        if any(folder.glob("unins*.exe")):
+            from PyQt6.QtCore import QStandardPaths
+
+            documents = QStandardPaths.StandardLocation.DocumentsLocation
+            return Path(QStandardPaths.writableLocation(documents)) / "IPB Auto Logbook"
+        return folder
     return Path(__file__).parent.parent
 
 
@@ -1668,6 +1676,18 @@ if __name__ == "__main__":
         Path(resolve_to_absolute_path("data.csv")).parent
         == Path(__file__).parent.parent
     )
+
+    from unittest.mock import patch
+
+    with tempfile.TemporaryDirectory() as tmp:
+        app = Path(tmp)
+        with (
+            patch.object(sys, "frozen", True, create=True),
+            patch.object(sys, "executable", str(app / "IPB-Auto-Logbook.exe")),
+        ):
+            assert _base_dir() == app, "an extracted archive keeps data next to the exe"
+            (app / "unins000.exe").touch()
+            assert _base_dir() != app and _base_dir().name == "IPB Auto Logbook"
 
     # Attachment fallback resolves bare filenames under files/ as well as files/...
     expected_example = (Path(__file__).parent.parent / "files" / "example_file.txt").resolve()

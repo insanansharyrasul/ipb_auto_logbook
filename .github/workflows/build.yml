@@ -51,6 +51,9 @@ jobs:
           Copy-Item data.csv dist/IPB-Auto-Logbook/
           Copy-Item files   dist/IPB-Auto-Logbook/files -Recurse
           Compress-Archive -Path dist/IPB-Auto-Logbook/* -DestinationPath ${{ matrix.artifact_name }}
+          $version = (Select-String -Path gui_app.py -Pattern '^APP_VERSION = "(.+?)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Stage and package (macOS)
         if: matrix.os == 'macos-latest'
@@ -74,7 +77,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: IPB-Auto-Logbook-${{ matrix.platform }}
-          path: ${{ matrix.artifact_name }}
+          path: |
+            ${{ matrix.artifact_name }}
+            IPB-Auto-Logbook-Setup.exe
 
       - name: Upload Chrome Extension artifact
         if: matrix.platform == 'Linux'
@@ -87,7 +92,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.artifact_name }}
+          files: |
+            ${{ matrix.artifact_name }}
+            IPB-Auto-Logbook-Setup.exe
 
       - name: Attach Chrome Extension to GitHub Release
         if: startsWith(github.ref, 'refs/tags/') && matrix.platform == 'Linux'
