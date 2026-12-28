@@ -128,6 +128,13 @@ def _detect_delimiter(content: str) -> str:
     return best if counts[best] > 0 else ","
 
 
+def _split_wrapped(record: list[str], delimiter: str) -> list[str]:
+    """Split a row that was saved as one quoted cell."""
+    if len(record) == 1 and delimiter in record[0]:
+        return next(csv.reader([record[0]], delimiter=delimiter))
+    return record
+
+
 def read_csv_rows(path: str) -> CsvLoadResult:
     """Read and normalize logbook rows from CSV, handling common Excel/human errors."""
     abs_path = Path(resolve_to_absolute_path(path))
@@ -139,8 +146,12 @@ def read_csv_rows(path: str) -> CsvLoadResult:
         content = abs_path.read_text(encoding=encoding)
 
     delimiter = _detect_delimiter(content)
-    reader = csv.DictReader(io.StringIO(content, newline=""), delimiter=delimiter)
-    if reader.fieldnames is None:
+    records = [
+        _split_wrapped(record, delimiter)
+        for record in csv.reader(io.StringIO(content, newline=""), delimiter=delimiter)
+        if any(value.strip() for value in record)
+    ]
+    if not records:
         return CsvLoadResult(
             rows=[],
             warnings=["File CSV kosong atau tidak memiliki header."],
@@ -148,11 +159,11 @@ def read_csv_rows(path: str) -> CsvLoadResult:
             encoding=encoding,
         )
 
-    reader.fieldnames = [(h or "").strip().lower() for h in reader.fieldnames]
+    header = [h.strip().lower() for h in records[0]]
     warnings: list[str] = []
     missing = [
         col for col in CSV_COLUMNS
-        if col not in reader.fieldnames and col not in OPTIONAL_COLUMNS
+        if col not in header and col not in OPTIONAL_COLUMNS
     ]
     if missing:
         warnings.append(
@@ -160,13 +171,8 @@ def read_csv_rows(path: str) -> CsvLoadResult:
         )
 
     rows: list[dict[str, str]] = []
-    for raw in reader:
-        if all(
-            not (v if isinstance(v, str) else "".join(v or [])).strip()
-            for v in raw.values()
-        ):
-            continue
-
+    for record in records[1:]:
+        raw = dict(zip(header, record))
         row = {col: str(raw.get(col) or "").strip() for col in CSV_COLUMNS}
         if row["file"].startswith('"') and row["file"].endswith('"'):
             row["file"] = row["file"][1:-1].strip()
@@ -1579,6 +1585,18 @@ if __name__ == "__main__":
         assert res.rows[1]["tipe"] == "wfh"
         assert len(res.warnings) == 1 and "Baris 2" in res.warnings[0]
         assert res.rows[0]["dosen"] == "", "dosen column is optional"
+
+        wrapped = tmp_dir / "wrapped.csv"
+        wrapped.write_text(
+            "tanggal,mulai,selesai,keterangan,file,tipe,lokasi,berita\n"
+            '"08/09/2026,09:00,17:00,""Rapat, lalu demo"",files/1.jpg,offline,Kantor,kegiatan"\n'
+            "09/09/2026,09:00,17:00,Kerja,files/2.jpg,offline,Kantor,ujian\n",
+            encoding="utf-8",
+        )
+        res_wrapped = read_csv_rows(str(wrapped))
+        assert res_wrapped.rows[0]["keterangan"] == "Rapat, lalu demo"
+        assert [row["berita"] for row in res_wrapped.rows] == ["kegiatan", "ujian"]
+        assert not res_wrapped.warnings
 
         missing_col = tmp_dir / "missing_col.csv"
         missing_col.write_text(
