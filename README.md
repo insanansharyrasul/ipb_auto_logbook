@@ -220,10 +220,10 @@ Use the following guidelines to enter configurations so the automator can find t
 | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------- |
 | **Dosen**              | Go to Activity details $\rightarrow$ Log $\rightarrow$ Tambah. Copy the full name of each Dosen Penggerak from the checkbox list; separate multiple names with `;`. | `"Jeffrey Einstein, S.Komp., Ph.D."` |
 | **Row Number (Baris)** | Indicated in the leftmost column (`No`) of the main Activities table. Enter the ID number, not your manual count.             | `"1"`                                |
-| **Semester**           | Indicated in the `Tahun Semester` column of the main Activities table. Must be written exactly as is.                         | `"2026/2027 Semester Genap"`         |
+| **Semester**           | Indicated in the `Tahun Semester` column of the main Activities table. The word `Semester` is optional.                         | `"2026/2027 Semester Genap"`         |
 
 > [!IMPORTANT]
-> Both `Row Number` and `Semester` are required. The automation only opens an activity when exactly one row matches both values in full: `Row Number` against the `No` cell and `Semester` against the `Tahun Semester` cell.
+> Both `Row Number` and `Semester` are required. The automation only opens an activity when exactly one row matches both values: `Row Number` against the `No` cell and `Semester` against the `Tahun Semester` cell.
 
 ---
 

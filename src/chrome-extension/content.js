@@ -1244,9 +1244,11 @@ async function runAutomationStep() {
       }
 
       const clean = s => s.trim().replace(/\s+/g, ' ').toLowerCase();
+      // "2026/2027 Ganjil" also matches "2026/2027 Semester Ganjil".
+      const semesterKey = s => clean(s).replace(/\bsemester\s+/g, '');
       const matches = dataRows.filter(r => {
-        const cells = Array.from(r.querySelectorAll('td'), c => clean(c.textContent));
-        return cells.length >= 3 && cells[0] === clean(rowNum) && cells.includes(clean(semName));
+        const cells = Array.from(r.querySelectorAll('td'), c => c.textContent);
+        return cells.length >= 3 && clean(cells[0]) === clean(rowNum) && semesterKey(cells[1]) === semesterKey(semName);
       });
 
       if (matches.length > 1) {
@@ -1273,7 +1275,7 @@ async function runAutomationStep() {
         const availableRows = dataRows.map(r => {
           const cells = Array.from(r.querySelectorAll('td'));
           const noVal = cells[0] ? cells[0].textContent.trim() : '?';
-          const semVal = cells[2] ? cells[2].textContent.trim().replace(/\s+/g, ' ') : '';
+          const semVal = cells[1] ? cells[1].textContent.trim().replace(/\s+/g, ' ') : '';
           return `[No ${noVal}: "${semVal}"]`;
         }).join(', ');
 
