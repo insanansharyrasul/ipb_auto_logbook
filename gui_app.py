@@ -95,6 +95,7 @@ def main() -> None:
     else:
         controller.load_settings()
         controller.check_for_updates(APP_VERSION)
+        controller.warm_up_portal()
 
     qmlRegisterSingletonInstance("App", 1, 0, "Controller", controller)
     engine = QQmlApplicationEngine()

@@ -169,7 +169,7 @@ The desktop app will open with 3 main tabs:
 | Tab                    | Usage                                                                                          |
 | :--------------------- | :--------------------------------------------------------------------------------------------- |
 | **Isi Logbook**  | Log in, pick your activity and mentors from the portal's list, select the CSV file, then start or stop the run and follow its log. |
-| **Logbook Data** | View and edit your logbook entries directly inside an interactive, visual table.               |
+| **Logbook Data** | Open, edit and save a CSV as a table: add, copy, move, sort and delete rows. |
 | **Tutorial & About** | How to use the app, common problems, project maintainers, and license.                     |
 
 ---

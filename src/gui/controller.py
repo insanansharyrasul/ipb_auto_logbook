@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import queue
 import re
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
@@ -29,6 +30,7 @@ from src.automator import (
     BERITA_OPTIONS,
     CSV_COLUMNS,
     EntryOutcome,
+    HiddenBrowser,
     LogbookAutomator,
     LogbookConfig,
     RunSummary,
@@ -44,6 +46,8 @@ from src.automator import (
 _ROLE0 = int(Qt.ItemDataRole.UserRole)
 _ROW_STATUS_ROLE = _ROLE0 + len(CSV_COLUMNS)
 _ROW_ERROR_ROLE = _ROLE0 + len(CSV_COLUMNS) + 1
+_ROW_SELECTED_ROLE = _ROLE0 + len(CSV_COLUMNS) + 2
+_ROW_NUMBER_ROLE = _ROLE0 + len(CSV_COLUMNS) + 3
 _FAILED_ROW_INDEX_ROLE = _ROLE0 + len(CSV_COLUMNS)
 _FAILED_STATUS_ROLE = _ROLE0 + len(CSV_COLUMNS) + 1
 _FAILED_ERROR_ROLE = _ROLE0 + len(CSV_COLUMNS) + 2
@@ -78,24 +82,38 @@ def _normalized(row: dict) -> dict[str, str]:
     return normalized
 
 
+@dataclass
+class _Row:
+    """One table row and its place in the CSV."""
+
+    values: dict[str, str]
+    csv_index: int | None = None  # position in the loaded CSV; None = not saved yet
+    status: str = ""
+    error: str = ""
+    selected: bool = False
+
+
 class LogbookRowsModel(QAbstractListModel):
-    """Editable list of CSV rows, one role per column plus read-only upload status."""
+    """Editable list of CSV rows, one role per column plus upload status and selection."""
 
     countChanged = pyqtSignal()
+    selectionChanged = pyqtSignal()
+    undoChanged = pyqtSignal()
     modified = pyqtSignal()
     rowFieldEdited = pyqtSignal(int, str, str)
 
     def __init__(self) -> None:
         super().__init__()
-        self._rows: list[dict[str, str]] = []
-        self._statuses: list[tuple[str, str]] = []
-
-    # -- QAbstractListModel ------------------------------------------------
+        self._rows: list[_Row] = []
+        self._undo: list[list[_Row]] = []
+        self._last_edit: tuple[int, str] | None = None
 
     def roleNames(self) -> dict[int, bytes]:  # noqa: N802 (Qt override)
         roles = {_ROLE0 + i: name.encode() for i, name in enumerate(CSV_COLUMNS)}
         roles[_ROW_STATUS_ROLE] = b"uploadStatus"
         roles[_ROW_ERROR_ROLE] = b"uploadError"
+        roles[_ROW_SELECTED_ROLE] = b"selected"
+        roles[_ROW_NUMBER_ROLE] = b"number"
         return roles
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802
@@ -104,99 +122,215 @@ class LogbookRowsModel(QAbstractListModel):
     def data(self, index: QModelIndex, role: int = 0):
         if not index.isValid():
             return None
-        row = index.row()
+        row = self._rows[index.row()]
         if role == _ROW_STATUS_ROLE:
-            return self._statuses[row][0]
+            return row.status
         if role == _ROW_ERROR_ROLE:
-            return self._statuses[row][1]
+            return row.error
+        if role == _ROW_SELECTED_ROLE:
+            return row.selected
+        if role == _ROW_NUMBER_ROLE:
+            return str(index.row() + 1)
         col = role - _ROLE0
         if 0 <= col < len(CSV_COLUMNS):
-            return self._rows[row][CSV_COLUMNS[col]]
+            return row.values[CSV_COLUMNS[col]]
         return None
-
-    # -- QML API -----------------------------------------------------------
 
     @pyqtProperty(int, notify=countChanged)
     def count(self) -> int:
         return len(self._rows)
 
+    @pyqtProperty(int, notify=selectionChanged)
+    def selectedCount(self) -> int:
+        return sum(row.selected for row in self._rows)
+
+    @pyqtProperty(bool, notify=undoChanged)
+    def canUndo(self) -> bool:
+        return bool(self._undo)
+
     @pyqtSlot(int, str, str)
     def setField(self, row: int, column: str, value: str) -> None:  # noqa: N802
         if column not in CSV_COLUMNS or not 0 <= row < len(self._rows):
             return
-        if self._rows[row][column] == value:
+        if self._rows[row].values[column] == value:
             return
-        self._rows[row][column] = value
+        if self._last_edit != (row, column):
+            self._remember()
+            self._last_edit = (row, column)
+        item = self._rows[row]
+        item.values[column] = value
         index = self.index(row, 0)
         self.dataChanged.emit(index, index, [_ROLE0 + CSV_COLUMNS.index(column)])
         self.modified.emit()
-        self.rowFieldEdited.emit(row, column, value)
+        if item.csv_index is not None:
+            self.rowFieldEdited.emit(item.csv_index, column, value)
+
+    @pyqtSlot(result=int)
+    def addRow(self) -> int:  # noqa: N802
+        """Add a blank row below the selection, or at the end. Returns its position."""
+        selected = [i for i, row in enumerate(self._rows) if row.selected]
+        at = selected[-1] + 1 if selected else len(self._rows)
+        self._remember()
+        self._insert(at, _Row(_normalized({})))
+        self._changed()
+        return at
 
     @pyqtSlot()
-    def addRow(self) -> None:  # noqa: N802
-        self.beginInsertRows(QModelIndex(), len(self._rows), len(self._rows))
-        self._rows.append(_normalized({}))
-        self._statuses.append(("", ""))
-        self.endInsertRows()
-        self.countChanged.emit()
-        self.modified.emit()
-
-    @pyqtSlot()
-    def removeLastRow(self) -> None:  # noqa: N802
-        if not self._rows:
+    def duplicateSelected(self) -> None:  # noqa: N802
+        selected = [i for i, row in enumerate(self._rows) if row.selected]
+        if not selected:
             return
-        last = len(self._rows) - 1
-        self.beginRemoveRows(QModelIndex(), last, last)
-        self._rows.pop()
-        self._statuses.pop()
-        self.endRemoveRows()
-        self.countChanged.emit()
-        self.modified.emit()
+        self._remember()
+        for i in reversed(selected):
+            self._insert(i + 1, _Row(dict(self._rows[i].values)))
+        self._changed()
 
-    # -- Python API --------------------------------------------------------
+    @pyqtSlot(int)
+    def moveSelected(self, step: int) -> None:  # noqa: N802
+        """Move the selected rows one place up (-1) or down (1)."""
+        order = range(len(self._rows)) if step < 0 else range(len(self._rows) - 1, -1, -1)
+        moves = []
+        blocked = {-1, len(self._rows)}
+        for i in order:
+            if self._rows[i].selected:
+                if i + step in blocked:
+                    blocked.add(i)
+                else:
+                    moves.append(i)
+        if not moves:
+            return
+        self._remember()
+        for i in moves:
+            upper = min(i, i + step)
+            self.beginMoveRows(QModelIndex(), upper + 1, upper + 1, QModelIndex(), upper)
+            self._rows[upper], self._rows[upper + 1] = self._rows[upper + 1], self._rows[upper]
+            self.endMoveRows()
+        self._changed()
+
+    @pyqtSlot()
+    def sortByDate(self) -> None:  # noqa: N802
+        def key(row: _Row):
+            try:
+                day = datetime.strptime(clean_string(row.values["tanggal"]), "%d/%m/%Y")
+            except ValueError:
+                return (1, datetime.min, "")
+            return (0, day, row.values["mulai"].strip().zfill(5))
+
+        ordered = sorted(self._rows, key=key)
+        if all(a is b for a, b in zip(ordered, self._rows)):
+            return
+        self._remember()
+        self._replace(ordered)
+        self._changed()
+
+    @pyqtSlot()
+    def removeSelected(self) -> None:  # noqa: N802
+        if not self.selectedCount:
+            return
+        self._remember()
+        for i in range(len(self._rows) - 1, -1, -1):
+            if self._rows[i].selected:
+                self.beginRemoveRows(QModelIndex(), i, i)
+                self._rows.pop(i)
+                self.endRemoveRows()
+        self._changed()
+
+    @pyqtSlot()
+    def clear(self) -> None:
+        if self._rows:
+            self._remember()
+            self._replace([])
+            self._changed()
+
+    @pyqtSlot()
+    def undo(self) -> None:
+        if not self._undo:
+            return
+        self._replace(self._undo.pop())
+        self._changed()
+        for row in self._rows:
+            if row.csv_index is not None:
+                for column, value in row.values.items():
+                    self.rowFieldEdited.emit(row.csv_index, column, value)
+
+    @pyqtSlot(int, bool)
+    def setSelected(self, row: int, selected: bool) -> None:  # noqa: N802
+        if 0 <= row < len(self._rows):
+            self._rows[row].selected = selected
+            self._refresh(_ROW_SELECTED_ROLE)
+            self.selectionChanged.emit()
+
+    @pyqtSlot(bool)
+    def selectAll(self, selected: bool) -> None:  # noqa: N802
+        for row in self._rows:
+            row.selected = selected
+        self._refresh(_ROW_SELECTED_ROLE)
+        self.selectionChanged.emit()
+
+    def _remember(self) -> None:
+        self._last_edit = None
+        self._undo.append([replace(row, values=dict(row.values)) for row in self._rows])
+        del self._undo[:-50]
+        self.undoChanged.emit()
+
+    def _insert(self, at: int, row: _Row) -> None:
+        self.beginInsertRows(QModelIndex(), at, at)
+        self._rows.insert(at, row)
+        self.endInsertRows()
+
+    def _replace(self, rows: list[_Row]) -> None:
+        self.beginResetModel()
+        self._rows = rows
+        self.endResetModel()
+
+    def _refresh(self, *roles: int) -> None:
+        if self._rows:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self._rows) - 1, 0), list(roles))
+
+    def _changed(self, *, modified: bool = True) -> None:
+        self._last_edit = None
+        self._refresh(_ROW_NUMBER_ROLE)
+        self.countChanged.emit()
+        self.selectionChanged.emit()
+        self.undoChanged.emit()
+        if modified:
+            self.modified.emit()
 
     def load(self, rows: list[dict[str, str]]) -> None:
-        self.beginResetModel()
-        self._rows = [_normalized(row) for row in rows]
-        self._statuses = [("", "") for _ in self._rows]
-        self.endResetModel()
-        self.countChanged.emit()
+        self._undo.clear()
+        self._replace([_Row(_normalized(row), csv_index=i) for i, row in enumerate(rows)])
+        self._changed(modified=False)
 
-    def pad_to(self, min_count: int) -> None:
-        """Ensure at least min_count rows exist without marking the model dirty."""
-        missing = min_count - len(self._rows)
-        if missing <= 0:
-            return
-        start = len(self._rows)
-        self.beginInsertRows(QModelIndex(), start, start + missing - 1)
-        self._rows.extend(_normalized({}) for _ in range(missing))
-        self._statuses.extend(("", "") for _ in range(missing))
-        self.endInsertRows()
-        self.countChanged.emit()
+    def mark_saved(self) -> dict[int, int]:
+        """Number rows by their place in the file just written. Returns old to new positions."""
+        self._replace([row for row in self._rows if not is_blank_row(row.values)])
+        numbers = {}
+        for new, row in enumerate(self._rows):
+            if row.csv_index is not None:
+                numbers[row.csv_index] = new
+            row.csv_index = new
+        # Older snapshots still carry the previous positions.
+        self._undo.clear()
+        self._changed(modified=False)
+        return numbers
 
-    def set_row_status(self, row_index: int, status: str, error: str = "") -> None:
-        """Update the transient upload status for a row without dirtying CSV data."""
-        if not 0 <= row_index < len(self._statuses):
-            return
-        if self._statuses[row_index] == (status, error):
-            return
-        self._statuses[row_index] = (status, error)
-        index = self.index(row_index, 0)
-        self.dataChanged.emit(index, index, [_ROW_STATUS_ROLE, _ROW_ERROR_ROLE])
+    def set_row_status(self, csv_index: int, status: str, error: str = "") -> None:
+        """Update the transient upload status for a CSV row without dirtying the data."""
+        for i, row in enumerate(self._rows):
+            if row.csv_index == csv_index:
+                row.status, row.error = status, error
+                index = self.index(i, 0)
+                self.dataChanged.emit(index, index, [_ROW_STATUS_ROLE, _ROW_ERROR_ROLE])
+                return
 
     def clear_statuses(self) -> None:
         """Clear transient upload statuses across all rows."""
-        if not self._statuses:
-            return
-        self._statuses = [("", "") for _ in self._statuses]
-        self.dataChanged.emit(
-            self.index(0, 0),
-            self.index(len(self._statuses) - 1, 0),
-            [_ROW_STATUS_ROLE, _ROW_ERROR_ROLE],
-        )
+        for row in self._rows:
+            row.status = row.error = ""
+        self._refresh(_ROW_STATUS_ROLE, _ROW_ERROR_ROLE)
 
     def to_rows(self) -> list[dict[str, str]]:
-        return [{col: row.get(col, "") for col in CSV_COLUMNS} for row in self._rows]
+        return [dict(row.values) for row in self._rows]
 
 
 @dataclass
@@ -420,12 +554,64 @@ class FailedEntriesModel(QAbstractListModel):
         """Return CSV-column dicts for all queued entries (for export)."""
         return [{c: item.row.get(c, "") for c in CSV_COLUMNS} for item in self._items]
 
+    def remap_rows(self, numbers: dict[int, int]) -> None:
+        """Follow rows to their new CSV position after a save; drop the deleted ones."""
+        self.beginResetModel()
+        self._items = [item for item in self._items if item.row_index in numbers]
+        for item in self._items:
+            item.row_index = numbers[item.row_index]
+        self._items.sort(key=lambda item: item.row_index)
+        self.endResetModel()
+        self.countChanged.emit()
+        self.selectionChanged.emit()
+        self.summaryChanged.emit()
+
     def items_snapshot(self) -> list[tuple[int, str, str]]:
         """Return (row_index, status, error) tuples for current failed items."""
         return [(item.row_index, item.status, item.error) for item in self._items]
 
 
-class _RunWorker(QThread):
+class _PortalThread(QThread):
+    """Runs portal jobs one at a time and keeps their hidden browser open in between."""
+
+    _IDLE_SECONDS = 300
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._jobs: queue.Queue = queue.Queue()
+
+    def submit(self, job) -> None:
+        self._jobs.put(job)
+        if not self.isRunning():
+            self.start()
+
+    def quit_after_jobs(self, wait_ms: int) -> None:
+        if self.isRunning():
+            self._jobs.put(None)
+            self.wait(wait_ms)
+
+    def run(self) -> None:
+        browser = HiddenBrowser()
+        while True:
+            try:
+                job = self._jobs.get(timeout=self._IDLE_SECONDS if browser.is_open else None)
+            except queue.Empty:
+                browser.close()
+                continue
+            if job is None:
+                break
+            job(browser)
+        browser.close()
+
+
+def _warm_up(browser: HiddenBrowser) -> None:
+    try:
+        browser.open()
+    except Exception:
+        pass  # The first real step reports the same problem to the user.
+
+
+class _RunWorker(QObject):
     """Runs the automator off the UI thread, relaying its callbacks as signals."""
 
     progress = pyqtSignal(int, int, str)
@@ -449,8 +635,13 @@ class _RunWorker(QThread):
             session=session,
         )
 
-    def run(self) -> None:
+    def run(self, browser: HiddenBrowser) -> None:
         try:
+            if self.automator.config.mode == "experimental":
+                self.automator.browser = browser
+            else:
+                # Playwright cannot run twice on one thread, and Human mode opens its own window.
+                browser.close()
             ok = self.automator.run()
             self.done.emit(ok, self.automator.last_summary)
         except Exception as exc:  # pragma: no cover - defensive thread boundary
@@ -458,11 +649,12 @@ class _RunWorker(QThread):
             self.done.emit(False, self.automator.last_summary)
 
 
-class _FetchWorker(QThread):
+class _FetchWorker(QObject):
     """Reads activities or dosen from the portal off the UI thread."""
 
     done = pyqtSignal(str, object)
     failed = pyqtSignal(str)
+    finished = pyqtSignal()
 
     def __init__(self, config: LogbookConfig, what: str, session: dict | None, log) -> None:
         super().__init__()
@@ -470,12 +662,14 @@ class _FetchWorker(QThread):
         self.automator = LogbookAutomator(config, session=session)
         self.automator._log_cb = log
 
-    def run(self) -> None:
+    def run(self, browser: HiddenBrowser) -> None:
         try:
+            self.automator.browser = browser
             fetch = getattr(self.automator, f"fetch_{self._what}")
             self.done.emit(self._what, fetch())
         except Exception as exc:
             self.failed.emit(str(exc) if type(exc) is RuntimeError else _short_error(exc))
+        self.finished.emit()
 
 
 def _settings_path() -> Path:
@@ -560,6 +754,7 @@ class AppController(QObject):
         self._data_message_kind = "idle"
         self._has_unsaved_changes = False
         self._worker: _RunWorker | None = None
+        self._portal = _PortalThread()
         self._last_run_csv_path = ""
         self._loaded_csv_path = ""
         self._last_run_raw_csv_path = ""
@@ -567,6 +762,7 @@ class AppController(QObject):
         self._failed_entries = FailedEntriesModel()
         self._rows_model.modified.connect(self._mark_unsaved)
         self._rows_model.rowFieldEdited.connect(self._on_row_field_edited)
+        self._csv_delimiter = ";"
         self._update_version = ""
         self._fetcher: _FetchWorker | None = None
         self._fetch_error = ""
@@ -653,6 +849,15 @@ class AppController(QObject):
             self._dosen_options = []
             self.portalChanged.emit()
 
+    def _activity_url(self, config: LogbookConfig) -> str:
+        """Logbook link of the chosen activity, or "" when the list did not give a usable one."""
+        wanted = (config.row_number, config.semester, config.activity_name)
+        for activity in self._activities:
+            if (activity["no"], activity["semester"], activity["nama"]) == wanted:
+                url = activity.get("url", "")
+                return url if url.startswith(LogbookAutomator.PORTAL_HOME + "Kegiatan/LogAktivitasKampusMerdeka/Index/") else ""
+        return ""
+
     def _fetch(self, what: str) -> None:
         if self._running or self._fetcher is not None:
             return
@@ -663,10 +868,11 @@ class AppController(QObject):
         self._fetch_error = ""
         self._session_login = self._login_key()
         self._fetcher = _FetchWorker(config, what, self._session, self._fetchLog.emit)
+        self._fetcher.automator.known_url = self._activity_url(config)
         self._fetcher.done.connect(self._on_fetched)
         self._fetcher.failed.connect(self._on_fetch_failed)
         self._fetcher.finished.connect(self._on_fetch_finished)
-        self._fetcher.start()
+        self._portal.submit(self._fetcher.run)
         self.portalChanged.emit()
 
     def _on_fetched(self, what: str, items: list) -> None:
@@ -709,11 +915,13 @@ class AppController(QObject):
     def load_settings(self) -> None:
         """Restore the last session's settings. The password is never stored."""
         path = _settings_path()
+        config = self._config
         if path.is_file():
             try:
-                self._apply_config(LogbookConfig.load_from_file(str(path)))
+                config = LogbookConfig.load_from_file(str(path))
             except Exception as exc:
                 self._log(f"⚠ Pengaturan terakhir tidak bisa dibaca: {exc}")
+        self._apply_config(config)
 
     def save_settings(self) -> None:
         try:
@@ -788,6 +996,10 @@ class AppController(QObject):
     def dataMessageKind(self) -> str:
         return self._data_message_kind
 
+    @pyqtProperty(str, notify=dataMessageChanged)
+    def loadedCsvName(self) -> str:
+        return Path(self._loaded_csv_path).name
+
     @pyqtProperty(bool, notify=unsavedChangesChanged)
     def hasUnsavedChanges(self) -> bool:
         return self._has_unsaved_changes
@@ -815,8 +1027,29 @@ class AppController(QObject):
 
     @pyqtSlot()
     def chooseCsvFile(self) -> None:
+        """Pick the CSV for the table and the next run."""
+        if self._has_unsaved_changes and not self._confirm(
+            "Perubahan di Logbook Data belum disimpan dan akan hilang.\nTetap buka CSV lain?"
+        ):
+            return
         if path := self._choose_file("Select CSV file", _CSV_FILTERS):
             self.csvPath = path
+            self.loadCsv()
+
+    def _confirm(self, question: str) -> bool:
+        buttons = QMessageBox.StandardButton
+        reply = QMessageBox.question(
+            None, "IPB Auto Logbook", question, buttons.Yes | buttons.No, buttons.No
+        )
+        return reply == buttons.Yes
+
+    @pyqtSlot()
+    def clearRows(self) -> None:
+        if self._rows_model.count and self._confirm(
+            "Hapus semua baris dari tabel?\n"
+            "Portal tidak berubah, dan file CSV tetap sama sampai kamu klik Simpan CSV."
+        ):
+            self._rows_model.clear()
 
     @pyqtSlot()
     def chooseSaveConfig(self) -> None:
@@ -840,22 +1073,22 @@ class AppController(QObject):
             self._log(f"Failed to load config: {exc}")
 
     @pyqtSlot()
-    def chooseLoadCsv(self) -> None:
-        if path := self._choose_file("Select CSV file", _CSV_FILTERS):
-            self.csvPath = path
-            self.loadCsv()
-
-    @pyqtSlot()
     def chooseSaveCsv(self) -> None:
         if not (path := self._choose_file("Save CSV", _CSV_FILTERS, "csv")):
             return
         try:
             data = [r for r in self._rows_model.to_rows() if not is_blank_row(r)]
             with open(path, "w", newline="", encoding="utf-8") as handle:
-                writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
+                writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS, delimiter=self._csv_delimiter)
                 writer.writeheader()
                 writer.writerows(data)
             self.csvPath = path
+            numbers = self._rows_model.mark_saved()
+            same_file = self._loaded_csv_path == _norm_csv_path(path)
+            if same_file and self._loaded_csv_path == self._last_run_csv_path:
+                self._failed_entries.remap_rows(numbers)
+            elif self._last_run_csv_path == _norm_csv_path(path):
+                self._failed_entries.clear()
             self._loaded_csv_path = _norm_csv_path(path)
             self._set_unsaved_changes(False)
             msg = f"Berhasil menyimpan {len(data)} baris ke {path}"
@@ -882,7 +1115,7 @@ class AppController(QObject):
         try:
             result = read_csv_rows(path)
             self._rows_model.load(result.rows)
-            self._rows_model.pad_to(3)
+            self._csv_delimiter = result.delimiter
             self._loaded_csv_path = _norm_csv_path(path)
             self._set_unsaved_changes(False)
 
@@ -919,7 +1152,7 @@ class AppController(QObject):
                 try:
                     result = read_csv_rows(self._last_run_raw_csv_path)
                     self._rows_model.load(result.rows)
-                    self._rows_model.pad_to(3)
+                    self._csv_delimiter = result.delimiter
                     self._loaded_csv_path = self._last_run_csv_path
                     self._set_unsaved_changes(False)
                 except Exception as exc:
@@ -957,6 +1190,7 @@ class AppController(QObject):
     ) -> None:
         self.save_settings()
         self._worker = _RunWorker(config, entries=entries, session=self._session)
+        self._worker.automator.known_url = self._activity_url(config)
         self._worker.progress.connect(self._on_progress)
         self._worker.log.connect(self._append_log)
         self._worker.entry_outcome.connect(self._on_entry_outcome)
@@ -969,7 +1203,7 @@ class AppController(QObject):
         self._set_running(True)
         self._clear_log()
         self._log(start_log)
-        self._worker.start()
+        self._portal.submit(self._worker.run)
 
     def _validated_config(self, *, require_csv: bool) -> LogbookConfig | None:
         # Keep inline feedback in sync with Start (disk) or Retry (queued rows).
@@ -1034,7 +1268,7 @@ class AppController(QObject):
 
     @pyqtSlot()
     def stop(self) -> None:
-        if self._worker is None or not self._worker.isRunning():
+        if self._worker is None:
             return
         self._worker.automator.stop()
         self._stopping = True
@@ -1137,11 +1371,13 @@ class AppController(QObject):
     def shutdown(self) -> None:
         if not self._preview:
             self.save_settings()
-        if self._fetcher is not None:
-            self._fetcher.wait(3000)
-        if self._worker is not None and self._worker.isRunning():
+        if self._worker is not None:
             self._worker.automator.stop()
-            self._worker.wait(3000)
+        self._portal.quit_after_jobs(3000)
+
+    def warm_up_portal(self) -> None:
+        """Start the hidden browser early, so the first portal step does not wait for it."""
+        self._portal.submit(_warm_up)
 
     # ------------------------------------------------------------------
     # Internals
@@ -1398,6 +1634,67 @@ if __name__ == "__main__":
         exported = fe.all_rows()
         assert len(exported) == 2
         assert all(list(r.keys()) == CSV_COLUMNS for r in exported)
+
+    def _names(model):
+        return [r["keterangan"] for r in model.to_rows()]
+
+    def _numbers(model):
+        return [model.data(model.index(i, 0), _ROW_NUMBER_ROLE) for i in range(model.count)]
+
+    def _pick(model, *positions):
+        model.selectAll(False)
+        for position in positions:
+            model.setSelected(position, True)
+
+    table = LogbookRowsModel()
+    table.load([
+        {"tanggal": f"0{day}/09/2026", "mulai": "08:00", "selesai": "09:00", "keterangan": name}
+        for day, name in ((3, "a"), (1, "b"), (2, "c"))
+    ])
+    _pick(table, 0, 1)
+    table.moveSelected(-1)
+    assert _names(table) == ["a", "b", "c"] and not table.canUndo, "a block at the top stays"
+    table.moveSelected(1)
+    assert _names(table) == ["c", "a", "b"]
+    table.sortByDate()
+    assert _names(table) == ["b", "c", "a"]
+    _pick(table, 1)
+    table.duplicateSelected()
+    assert table.addRow() == 2 and _names(table) == ["b", "c", "", "c", "a"]
+    table.setField(2, "keterangan", "d")
+    table.setField(2, "keterangan", "de")
+    table.undo()
+    assert _names(table) == ["b", "c", "", "c", "a"], "typing in one field is one undo step"
+    _pick(table, 1, 3)
+    table.removeSelected()
+    assert _names(table) == ["b", "", "a"] and _numbers(table) == ["1", "2", "3"]
+    # CSV order was a, b, c: "c" is deleted, the blank row is not written.
+    assert table.mark_saved() == {1: 0, 0: 1} and _numbers(table) == ["1", "2"]
+    table.set_row_status(1, "fill_failed", "x")
+    assert table.data(table.index(1, 0), _ROW_STATUS_ROLE) == "fill_failed"
+
+    failed = FailedEntriesModel()
+    for i in range(3):
+        failed.apply_outcome(EntryOutcome(i, {"keterangan": str(i)}, "unprocessed"))
+    failed.remap_rows({0: 1, 2: 0})
+    assert [(i, row["keterangan"]) for i, row in failed.selected_entries()] == [(0, "2"), (1, "0")]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        saved = _Path(tmp) / "semicolon.csv"
+        saved.write_text("tanggal;mulai;selesai;keterangan;file;tipe;lokasi;berita\n01/09/2026;08:00;09:00;x;f.png;offline;y;kegiatan\n")
+        ctrl.csvPath = str(saved)
+        ctrl.loadCsv()
+        ctrl.rows.setField(0, "keterangan", "x2")
+        with patch.object(ctrl, "_choose_file", return_value=str(saved)):
+            ctrl.chooseSaveCsv()
+            assert ";x2;" in saved.read_text(encoding="utf-8"), "saving keeps the delimiter"
+            assert not ctrl.hasUnsavedChanges
+            ctrl.rows.addRow()
+            with patch.object(ctrl, "_confirm", return_value=False):
+                ctrl.chooseCsvFile()
+                ctrl.clearRows()
+            assert ctrl.hasUnsavedChanges and ctrl.rows.count == 2, "declining keeps the rows"
+
 
     print(
         "self-check OK: config validation, FailedEntriesModel, status sync & retry merge verified"
