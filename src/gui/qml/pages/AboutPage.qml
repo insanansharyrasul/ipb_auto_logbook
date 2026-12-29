@@ -46,7 +46,7 @@ Item {
                     model: [
                         "Kamu butuh dua hal: satu CSV berisi kegiatanmu, dan file bukti untuk setiap kegiatan.",
                         "1. Buka <a href='data.csv'>data.csv</a>. Satu baris adalah satu entri logbook. Isinya masih contoh, jadi ganti dengan kegiatanmu lalu simpan.",
-                        "2. Buka <a href='files'>files/</a> dan taruh foto, tangkapan layar atau PDF buktimu di sana (PNG, JPG atau PDF, maksimal 10 MB).",
+                        "2. Buka <a href='files'>files/</a> dan taruh foto, tangkapan layar atau PDF buktimu di sana (PNG, JPG atau PDF, maksimal 10 MB). Folder files/ di sebelah CSV-mu juga bisa dipakai.",
                         "3. Di kolom file, tulis nama bukti untuk baris itu. Contoh: foto rapat.jpg di folder files/ ditulis files/rapat.jpg."
                     ]
                     TutorialText {}

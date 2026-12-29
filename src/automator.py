@@ -52,6 +52,7 @@ _BULAN_ID = {
     "12": "Desember",
 }
 _NOT_LISTED = "Portal menerima entri, tetapi entri tidak ada di daftar logbook. Periksa di portal sebelum mencoba lagi."
+_FILE_MISSING = "File tidak ditemukan"
 _BLOCKED_ANALYTICS_HOSTS = ("google-analytics.com", "googletagmanager.com")
 
 
@@ -639,6 +640,11 @@ class LogbookAutomator:
             )
             for error, rows in problems.items():
                 self._log_cb(f"  Baris {', '.join(rows)}: {error}")
+            if any(error.startswith(_FILE_MISSING) for error in problems):
+                self._log_cb(
+                    f"  Taruh file bukti di {resolve_to_absolute_path('.')} (tombol Buka folder data), "
+                    "atau di folder yang sama dengan CSV. Nama dan subfoldernya harus sama dengan kolom file."
+                )
         return valid
 
     def run(self) -> bool:
@@ -1296,8 +1302,11 @@ class LogbookAutomator:
     def _validate_attachment(self, file_field: str) -> tuple[Optional[Path], str]:
         """Resolve and validate attachment existence, extension, and size."""
         resolved_file = resolve_attachment_path(file_field)
+        if resolved_file is None and file_field.strip() and self.config.csv_path:
+            beside_csv = Path(resolve_to_absolute_path(self.config.csv_path)).parent / file_field.strip()
+            resolved_file = resolve_attachment_path(str(beside_csv))
         if resolved_file is None:
-            return None, f"File tidak ditemukan: {resolve_to_absolute_path(file_field)}"
+            return None, f"{_FILE_MISSING}: {file_field.strip() or '(kolom file kosong)'}"
         ext = resolved_file.suffix.lower()
         if ext not in ALLOWED_ATTACHMENT_EXTS:
             return None, (
@@ -1871,6 +1880,16 @@ if __name__ == "__main__":
         assert "baris contoh" in checker._row_error(row)
         assert "baris contoh" in checker._row_error({**row, "keterangan": "Rapat"})
         assert "baris contoh" in checker._row_error({**row, "file": "files/foto.jpg"})
+
+    with tempfile.TemporaryDirectory() as csv_dir:
+        proof = Path(csv_dir) / "files" / "only-beside-csv.png"
+        proof.parent.mkdir()
+        proof.write_bytes(b"x")
+        beside = LogbookAutomator(LogbookConfig(csv_path=str(Path(csv_dir) / "d.csv")))
+        assert beside._validate_attachment("files/only-beside-csv.png") == (proof.resolve(), "")
+        assert beside._validate_attachment("files/none.png")[1] == f"{_FILE_MISSING}: files/none.png"
+        assert beside._validate_attachment(" ")[0] is None
+
     assert resolve_attachment_path("") is None
     assert resolve_attachment_path("definitely_missing_12345.jpg") is None
 
