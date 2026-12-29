@@ -9,7 +9,7 @@ import random
 import re
 import sys
 import threading
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Literal, Optional
@@ -400,6 +400,7 @@ class LogbookConfig:
     dosen: str = ""
     row_number: str = ""
     semester: str = ""
+    activity_name: str = ""  # blank = match on row_number and semester only
     csv_path: str = "data.csv"
     headless: bool = False
     save_delay: int = 1000  # ms, between saves and before navigation clicks
@@ -427,7 +428,7 @@ class LogbookConfig:
         config_dir = Path(path).resolve().parent
         kwargs: dict[str, object] = {}
 
-        for text_key in ("username", "row_number", "semester", "mode"):
+        for text_key in ("username", "row_number", "semester", "activity_name", "mode"):
             if text_key in data:
                 kwargs[text_key] = _clean_config_text(data[text_key])
 
@@ -486,8 +487,11 @@ class LogbookAutomator:
         log_callback: Optional[Callable[[str], None]] = None,
         entry_callback: Optional[Callable[[EntryOutcome], None]] = None,
         entries: Optional[list[tuple[int, dict[str, str]]]] = None,
+        session: Optional[dict] = None,
     ):
         self.config = config
+        self.session = session  # portal cookies; memory only, never written to disk
+        self.error = ""
         self._progress_cb = progress_callback or (lambda *_: None)
         self._log_cb = log_callback or (lambda _: None)
         self._entry_cb = entry_callback or (lambda _: None)
@@ -624,7 +628,7 @@ class LogbookAutomator:
         self._current_pos = 0
         try:
             with sync_playwright() as p:
-                page = self._launch_browser(p).new_page()
+                page = self._launch_browser(p).new_page(storage_state=self.session)
                 self._install_page_optimizations(page)
 
                 if mode == "experimental":
@@ -896,7 +900,62 @@ class LogbookAutomator:
                 if self._retry_backoff(2):
                     raise
 
+    def _fail(self, message: str) -> bool:
+        self.error = message
+        self._log_cb(f"❌ {message}")
+        return False
+
+    def _open_portal(self, p):
+        """Log in without a visible window and return the page."""
+        page = self._launch_browser(p).new_page(storage_state=self.session)
+        self._install_page_optimizations(page)
+        if not self._login(page):
+            raise RuntimeError(self.error)
+        return page
+
+    def fetch_activities(self) -> list[dict[str, str]]:
+        """Activities listed on the portal. Raises RuntimeError with a readable message."""
+        self.config = replace(self.config, headless=True)
+        with sync_playwright() as p:
+            page = self._open_portal(p)
+            if page.url != self.PORTAL_AKTIVITAS:
+                self._goto(page, self.PORTAL_AKTIVITAS)
+            return self._read_activities(page)
+
+    def fetch_dosen(self) -> list[str]:
+        """Dosen Penggerak offered by the selected activity's form."""
+        # Experimental mode skips the pauses that Human mode adds between clicks.
+        self.config = replace(self.config, headless=True, mode="experimental")
+        with sync_playwright() as p:
+            page = self._open_portal(p)
+            if not self._navigate_to_logbook_index(page):
+                raise RuntimeError(self.error)
+            state = self._safe_refresh_experimental_state(page)
+            if state is None:
+                raise RuntimeError("Form logbook aktivitas ini tidak bisa dibuka. Coba buka di portal.")
+            return [d["label"] for d in state["meta"]["dosenList"] if d["label"]]
+
+    def _read_activities(self, page) -> list[dict[str, str]]:
+        # The second table on the page lists rejected and deleted activities.
+        if not page.locator("table").count():
+            return []
+        # textContent, because Playwright's has_text matches on it when the row is opened later.
+        return page.locator("table").first.locator("tbody tr").evaluate_all(
+            r"""trs => trs.filter(tr => tr.cells.length > 1).map(tr => {
+              const cell = i => (tr.cells[i]?.textContent || '').trim().replace(/\s+/g, ' ');
+              return {no: cell(0), semester: cell(1), nama: cell(2), waktu: cell(5), status: cell(7)};
+            })"""
+        )
+
     def _login(self, page) -> bool:
+        if self.session:
+            try:
+                self._goto(page, self.PORTAL_AKTIVITAS)
+                if not self._is_session_expired(page):
+                    return True
+            except PlaywrightError:
+                pass
+            self.session = None
         for attempt in range(3):
             self._log_cb("Logging in..." if attempt == 0 else "🔄 Mencoba login ulang...")
             try:
@@ -907,17 +966,16 @@ class LogbookAutomator:
                     page.get_by_placeholder("Password").fill(self.config.password)
                     page.get_by_role("button", name="Masuk").click(no_wait_after=True)
                     if not self._wait_signed_in(page):
-                        self._log_cb("❌ Login failed: Username atau password Anda salah.")
-                        return False
+                        return self._fail("Login gagal: username atau password salah.")
                 self._log_cb("✅ Login successful")
+                self.session = page.context.storage_state()
                 return True
             except Exception as exc:
                 reason = _short_error(exc)
                 if attempt == 2 or self._retry_backoff(2):
                     break
                 self._log_cb(f"⚠ {reason}")
-        self._log_cb(f"❌ Login failed: {reason}")
-        return False
+        return self._fail(f"Login gagal: {reason}")
 
     def _wait_signed_in(self, page) -> bool:
         """True once the home page opens, False when the portal rejects the password."""
@@ -944,29 +1002,33 @@ class LogbookAutomator:
             pattern = r"\s+(?:semester\s+)?".join(words)
             return re.compile(rf"^\s*(?:semester\s+)?{pattern}\s*$", re.IGNORECASE)
 
-        return (
+        rows = (
             page.get_by_role("row")
             .filter(has=page.locator("td:first-child", has_text=whole_cell(self.config.row_number)))
             .filter(has=page.locator("td:nth-child(2)", has_text=whole_cell(self.config.semester)))
         )
+        # Row numbers shift when an activity is deleted, so a saved choice also checks the name.
+        if self.config.activity_name:
+            rows = rows.filter(
+                has=page.locator("td:nth-child(3)", has_text=whole_cell(self.config.activity_name))
+            )
+        return rows
 
     def _activity_error(self, page) -> str:
         """Explain why the configured activity did not match exactly one row."""
         wanted = f"No '{self.config.row_number}' dan Tahun Semester '{self.config.semester}'"
+        if self.config.activity_name:
+            wanted = f"'{self.config.activity_name}' ({wanted})"
         found = self._activity_row(page).count()
         if found > 1:
             return f"Ada {found} aktivitas dengan {wanted}; harus tepat satu."
-        # The second table on the page lists rejected and deleted activities.
-        cells = page.locator("table").first.locator("tbody tr").evaluate_all(
-            r"""trs => trs.filter(tr => tr.cells.length > 1).map(tr =>
-              [tr.cells[0], tr.cells[1]].map(c => c.innerText.trim().replace(/\s+/g, ' ')))"""
-        ) if page.locator("table").count() else []
-        if not cells:
+        activities = self._read_activities(page)
+        if not activities:
             return "Halaman Aktivitas tidak berisi aktivitas. Periksa daftar aktivitas di portal."
-        available = ", ".join(f"No {no} ({semester})" for no, semester in cells)
+        available = ", ".join(f"No {a['no']} ({a['semester']})" for a in activities)
         return (
             f"Aktivitas dengan {wanted} tidak ditemukan. Yang ada di portal: {available}. "
-            "Sesuaikan Row Number dan Semester di tab Configuration."
+            "Ambil ulang daftar aktivitas, lalu pilih lagi."
         )
 
     def _navigate_to_logbook_index(self, page) -> bool:
@@ -981,8 +1043,7 @@ class LogbookAutomator:
             try:
                 row.wait_for(timeout=10000)  # strict: raises unless exactly one row matches
             except PlaywrightError:
-                self._log_cb(f"❌ {self._activity_error(page)}")
-                return False
+                return self._fail(self._activity_error(page))
             if clean_string(self.config.mode) != "experimental":
                 self._pause()
             row.get_by_role("link").nth(2).click()
@@ -997,8 +1058,7 @@ class LogbookAutomator:
                     )
             return True
         except Exception as e:
-            self._log_cb(f"❌ Navigation failed: {_short_error(e)}")
-            return False
+            return self._fail(f"Halaman logbook tidak bisa dibuka: {_short_error(e)}")
 
     def _navigate_to_form(self, page) -> bool:
         if not self._navigate_to_logbook_index(page):
@@ -1738,7 +1798,7 @@ if __name__ == "__main__":
 
     # Per-entry outcome tracking & retry subset checks (no real browser needed).
     class _FakeBrowser:
-        def new_page(self):
+        def new_page(self, **kwargs):
             return object()
 
     class _FakePlaywrightCtx:
@@ -2059,7 +2119,7 @@ if __name__ == "__main__":
                 def __init__(self, responses):
                     self._page = _FakeExpPage(responses)
 
-                def new_page(self):
+                def new_page(self, **kwargs):
                     return self._page
 
             class _FakeExpAutomator(LogbookAutomator):
@@ -2226,6 +2286,7 @@ if __name__ == "__main__":
             lines: list[str] = []
             login = LogbookAutomator(LogbookConfig(username="u", password=password), log_callback=lines.append)
             assert login._login(login_page) is signed_in, lines
+            assert bool(login.error) is not signed_in, "the setup screen shows this error"
             assert len(lines) == 2, f"no retry needed: {lines}"
             for route in stalled:
                 route.abort()
@@ -2282,6 +2343,13 @@ if __name__ == "__main__":
         assert "tidak ditemukan" in missing and f"No 2 ({ganjil})" in missing, missing
         double = LogbookAutomator(LogbookConfig(row_number="5", semester=genap))._activity_error(page)
         assert "Ada 2 aktivitas" in double, double
+        listed = LogbookAutomator(LogbookConfig())._read_activities(page)
+        assert listed[0] == {
+            "no": "11", "semester": genap, "nama": "Magang", "waktu": "01 Sep - 30 Sep 2026", "status": "Aktif"
+        }, listed[0]
+        for name, expected in (("Magang", 1), ("Magang Lain", 0)):
+            named = LogbookAutomator(LogbookConfig(row_number="4", semester=genap, activity_name=name))
+            assert named._activity_row(page).count() == expected
         page.set_content("<p>Kosong</p>")
         empty = LogbookAutomator(LogbookConfig(row_number="9", semester=genap))._activity_error(page)
         assert "tidak berisi aktivitas" in empty, empty
