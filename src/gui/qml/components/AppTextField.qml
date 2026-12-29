@@ -13,6 +13,10 @@ TextField {
 
     onEditingFinished: touched = true
 
+    // Long text shows its start, not its end, while nobody is typing.
+    onTextChanged: if (!activeFocus) cursorPosition = 0
+    onActiveFocusChanged: if (!activeFocus) cursorPosition = 0
+
     implicitHeight: compact ? 34 : Theme.controlHeight
     leftPadding: Theme.spaceMd
     rightPadding: Theme.spaceMd

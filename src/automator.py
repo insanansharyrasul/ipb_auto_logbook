@@ -660,7 +660,7 @@ class LogbookAutomator:
                         )
                         return False
 
-                    suffix = f" (row #{orig_idx + 1})" if self._entries is not None else ""
+                    suffix = f" (baris {orig_idx + 1})" if orig_idx != pos else ""
                     entry_key = portal_entry_key(row)
                     if self.config.skip_existing and entry_key and entry_key in self._existing_keys:
                         self._progress_cb(
@@ -1483,7 +1483,7 @@ class LogbookAutomator:
                 )
                 return False
 
-            suffix = f" (row #{orig_idx + 1})" if self._entries is not None else ""
+            suffix = f" (baris {orig_idx + 1})" if orig_idx != pos else ""
             entry_key = portal_entry_key(row)
             if self.config.skip_existing and entry_key and entry_key in self._existing_keys:
                 self._progress_cb(
