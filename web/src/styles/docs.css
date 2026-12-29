@@ -1,0 +1,14 @@
+:root,
+:root[data-theme='light'] {
+  --sl-font: 'Plus Jakarta Sans Variable', sans-serif;
+  --sl-color-accent-low: #dce4fb;
+  --sl-color-accent: #263c92;
+  --sl-color-accent-high: #17265f;
+}
+.header {
+  background: #fff;
+}
+/* The divider in front of the removed theme menu. */
+.header .social-icons::after {
+  display: none;
+}
