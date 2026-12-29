@@ -15,7 +15,7 @@ npm run build        # type check and build to dist/
 | Download links | `src/data/release.ts` |
 | Contributor names | `src/data/contributors.ts` |
 
-`hasWindowsSetup` in `release.ts` switches the Windows button from the zip to `IPB-Auto-Logbook-Setup.exe`. Turn it on after a release includes that file.
+`hasWindowsSetup` in `release.ts` picks between `IPB-Auto-Logbook-Setup.exe` and the zip for the Windows button.
 
 ## Hosting
 
