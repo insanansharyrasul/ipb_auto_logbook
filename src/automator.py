@@ -213,6 +213,10 @@ def read_csv_rows(path: str) -> CsvLoadResult:
     )
 
 
+# example.jpeg came with older versions, and updating keeps the user's folder.
+EXAMPLE_PROOFS = ("contoh-bukti-", "example.jpeg")
+
+
 def _base_dir() -> Path:
     """Directory that holds user data (data.csv, files/).
 
@@ -594,6 +598,9 @@ class LogbookAutomator:
 
     def _row_error(self, row: dict[str, str]) -> str:
         """First problem that would stop this row from being submitted, or ""."""
+        proof = Path(row["file"].strip()).name.lower()
+        if row["keterangan"].strip().lower().startswith("contoh:") or proof.startswith(EXAMPLE_PROOFS):
+            return "masih baris contoh. Ganti keterangan dan file bukti dengan milikmu."
         tanggal = row["tanggal"].strip()
         try:
             datetime.strptime(clean_string(tanggal), "%d/%m/%Y")
@@ -1851,9 +1858,19 @@ if __name__ == "__main__":
             assert _base_dir() != app and _base_dir().name == "IPB Auto Logbook"
 
     # Attachment fallback resolves bare filenames under files/ as well as files/...
-    expected_example = (Path(__file__).parent.parent / "files" / "example_file.txt").resolve()
-    assert resolve_attachment_path("files/example_file.txt") == expected_example
-    assert resolve_attachment_path("example_file.txt") == expected_example
+    expected_example = (Path(__file__).parent.parent / "files" / "contoh-bukti-1.png").resolve()
+    assert resolve_attachment_path("files/contoh-bukti-1.png") == expected_example
+    assert resolve_attachment_path("contoh-bukti-1.png") == expected_example
+
+    # The shipped example must be readable and complete, but never reach the portal.
+    example = read_csv_rows(resolve_to_absolute_path("data.csv"))
+    checker = LogbookAutomator(LogbookConfig(dosen="Dosen"))
+    assert len(example.rows) == 2 and not example.warnings, example.warnings
+    for row in example.rows:
+        assert checker._validate_attachment(row["file"])[1] == ""
+        assert "baris contoh" in checker._row_error(row)
+        assert "baris contoh" in checker._row_error({**row, "keterangan": "Rapat"})
+        assert "baris contoh" in checker._row_error({**row, "file": "files/foto.jpg"})
     assert resolve_attachment_path("") is None
     assert resolve_attachment_path("definitely_missing_12345.jpg") is None
 

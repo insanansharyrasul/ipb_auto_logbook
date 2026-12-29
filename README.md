@@ -251,7 +251,7 @@ The logbook CSV file must contain **8 columns** with lowercase headers, plus an 
 | `dosen`      | *Optional.* Extra Dosen Penggerak for this row only, added to the configured one; separate with `;` | `Dr. Tony Irawan, S.E., M.App.Ec.` |
 
 *Supported attachment file formats: `.png`, `.jpeg`, `.jpg`, `.pdf`.*
-*You can download a ready-to-use CSV template directly from the Chrome Extension panel, or use the sample [data.csv](./data.csv) file.*
+*You can download a ready-to-use CSV template directly from the Chrome Extension panel, or use the sample [data.csv](./data.csv) file. The app never submits the sample rows: replace their description and proof file with your own.*
 
 ---
 

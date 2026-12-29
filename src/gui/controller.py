@@ -901,11 +901,16 @@ class AppController(QObject):
         self._fetcher = None
         self.portalChanged.emit()
 
-    @pyqtSlot()
-    def openDataFolder(self) -> None:
+    @pyqtSlot(str)
+    def openData(self, name: str) -> None:
+        """Open data.csv, files/ or, with ".", the folder that holds both."""
         folder = Path(resolve_to_absolute_path("."))
         (folder / "files").mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        target = folder / name
+        if not target.exists():
+            self._log(f"⚠ {name} tidak ada di {folder}.")
+            target = folder
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
 
     def load_settings(self) -> None:
         """Restore the last session's settings. The password is never stored."""
@@ -1505,6 +1510,17 @@ if __name__ == "__main__":
     ctrl.username = "other"
     assert ctrl._session is None and not ctrl.activities, "another login must not reuse the session"
     ctrl.username = "demo"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        data = _Path(tmp)
+        (data / "data.csv").touch()
+        with (
+            patch(f"{__name__}.resolve_to_absolute_path", return_value=str(data)),
+            patch.object(QDesktopServices, "openUrl") as opened,
+        ):
+            for name, expected in (("data.csv", data / "data.csv"), ("files", data / "files"), ("gone.csv", data)):
+                ctrl.openData(name)
+                assert _Path(opened.call_args[0][0].toLocalFile()) == expected
 
     with tempfile.TemporaryDirectory() as tmp:
         with patch(f"{__name__}._settings_path", return_value=_Path(tmp) / "new" / "settings.json"):
