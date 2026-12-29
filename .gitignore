@@ -10,7 +10,6 @@ env/
 uv.lock
 IPB-Auto-Logbook-Setup.exe
 
-# Ignore everything inside files/ But explicitly allow example file
+# Proof files are private; only the examples are shared.
 files/*
-!files/example_file.txt
-!files/example.jpeg
+!files/contoh-bukti-*.png

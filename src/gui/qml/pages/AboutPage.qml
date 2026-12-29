@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../Theme.js" as Theme
+import App 1.0
 import "../components"
 
 Item {
@@ -38,27 +39,84 @@ Item {
             }
 
             Card {
+                title: "Siapkan data"
+                Layout.fillWidth: true
+
+                Repeater {
+                    model: [
+                        "Kamu butuh dua hal: satu CSV berisi kegiatanmu, dan file bukti untuk setiap kegiatan.",
+                        "1. Buka <a href='data.csv'>data.csv</a>. Satu baris adalah satu entri logbook. Isinya masih contoh, jadi ganti dengan kegiatanmu lalu simpan.",
+                        "2. Buka <a href='files'>files/</a> dan taruh foto, tangkapan layar atau PDF buktimu di sana (PNG, JPG atau PDF, maksimal 10 MB).",
+                        "3. Di kolom file, tulis nama bukti untuk baris itu. Contoh: foto rapat.jpg di folder files/ ditulis files/rapat.jpg."
+                    ]
+                    TutorialText {}
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: Theme.spaceXl
+                    rowSpacing: Theme.spaceXs
+
+                    Repeater {
+                        model: [
+                            "tanggal", "Hari/bulan/tahun, misalnya 02/09/2026",
+                            "mulai, selesai", "Jam kegiatan, misalnya 08:00 dan 16:00",
+                            "keterangan", "Apa yang kamu kerjakan",
+                            "file", "Bukti untuk baris ini, misalnya files/rapat.jpg",
+                            "tipe", "offline, online atau hybrid",
+                            "lokasi", "Tempat kegiatan, misalnya Kantor Bogor",
+                            "berita", "kegiatan, ujian atau bimbingan"
+                        ]
+
+                        Text {
+                            required property int index
+                            required property string modelData
+                            Layout.fillWidth: index % 2 === 1
+                            text: modelData
+                            color: index % 2 ? Theme.textSoft : Theme.text
+                            font.pixelSize: Theme.fontSize
+                            font.weight: index % 2 ? Font.Normal : Font.DemiBold
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+                RowLayout {
+                    spacing: Theme.spaceMd
+                    AppButton {
+                        text: "Buka data.csv"
+                        variant: "primary"
+                        onClicked: Controller.openData("data.csv")
+                    }
+                    AppButton {
+                        text: "Buka folder files/"
+                        onClicked: Controller.openData("files")
+                    }
+                }
+
+                Repeater {
+                    model: [
+                        "Baris contoh tidak akan dikirim ke portal. Memperbarui aplikasi tidak mengubah CSV dan file buktimu.",
+                        "Kalau Excel menampilkan semua isi dalam satu kolom, pilih kolom A, buka Data > Text to Columns > Delimited, lalu centang Semicolon."
+                    ]
+                    TutorialText {}
+                }
+            }
+
+            Card {
                 title: "Cara pakai"
                 Layout.fillWidth: true
 
                 Repeater {
                     model: [
-                        "1. Siapkan CSV dengan kolom tanggal, mulai, selesai, keterangan, file, tipe, lokasi, berita. Contohnya data.csv: klik Buka folder data di tab Isi Logbook.",
-                        "2. Taruh file bukti (PNG, JPG atau PDF, maksimal 10 MB) di folder files/ yang ada di folder data itu, lalu tulis namanya di kolom file, misalnya files/bukti-01.png.",
-                        "3. Di tab Isi Logbook, masukkan username dan password portal, lalu klik Masuk & ambil aktivitas.",
-                        "4. Cari aktivitas dengan nama kegiatannya, klik, lalu centang Dosen Penggerak.",
-                        "5. Pilih CSV. Untuk percobaan pertama, pakai CSV berisi satu atau dua baris saja.",
-                        "6. Klik Start, lalu cek hasilnya di portal sebelum mengirim sisanya."
+                        "1. Di tab Isi Logbook, masukkan username dan password portal, lalu klik Masuk & ambil aktivitas.",
+                        "2. Cari aktivitas dengan nama kegiatannya, klik, lalu centang Dosen Penggerak.",
+                        "3. Pilih CSV. Yang terpilih sejak awal adalah <a href='data.csv'>data.csv</a>. Untuk percobaan pertama, pakai CSV berisi satu atau dua baris saja.",
+                        "4. Klik Start, lalu cek hasilnya di portal sebelum mengirim sisanya."
                     ]
 
-                    Text {
-                        required property string modelData
-                        Layout.fillWidth: true
-                        text: modelData
-                        color: Theme.textSoft
-                        font.pixelSize: Theme.fontSize
-                        wrapMode: Text.Wrap
-                    }
+                    TutorialText {}
                 }
             }
 
