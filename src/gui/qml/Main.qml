@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import App 1.0
 import "Theme.js" as Theme
 import "pages"
+import "components"
 
 ApplicationWindow {
     id: window
@@ -26,6 +27,32 @@ ApplicationWindow {
     ]
 
     onClosing: Controller.shutdown()
+
+    footer: Rectangle {
+        visible: Controller.updateVersion !== ""
+        height: visible ? 52 : 0
+        color: Theme.warningBg
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.pageMargin
+            anchors.rightMargin: Theme.pageMargin
+            spacing: Theme.spaceMd
+
+            Text {
+                Layout.fillWidth: true
+                text: "Versi " + Controller.updateVersion + " sudah tersedia."
+                color: Theme.text
+                font.pixelSize: Theme.fontSize
+                elide: Text.ElideRight
+            }
+            AppButton {
+                compact: true
+                text: "Buka halaman download"
+                onClicked: Controller.openDownloadPage()
+            }
+        }
+    }
 
     header: Rectangle {
         height: 58
