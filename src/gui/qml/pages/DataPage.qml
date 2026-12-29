@@ -21,26 +21,20 @@ Item {
             spacing: Theme.spaceSm
 
             AppButton {
-                text: "Load CSV from Config"
-                onClicked: {
-                    if (Controller.csvPath === "")
-                        Controller.chooseLoadCsv()
-                    else
-                        Controller.loadCsv()
-                }
+                text: "Buka CSV"
+                onClicked: Controller.chooseCsvFile()
             }
             AppButton {
-                text: "Add Row"
-                onClicked: Controller.rows.addRow()
-            }
-            AppButton {
-                text: "Delete Last"
-                onClicked: Controller.rows.removeLastRow()
-            }
-            AppButton {
-                text: "Save CSV"
+                text: "Simpan CSV"
                 variant: "primary"
                 onClicked: Controller.chooseSaveCsv()
+            }
+            Text {
+                Layout.maximumWidth: 260
+                text: Controller.loadedCsvName
+                color: Theme.muted
+                font.pixelSize: Theme.fontSize
+                elide: Text.ElideMiddle
             }
             Rectangle {
                 visible: Controller.hasUnsavedChanges
@@ -127,6 +121,81 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spaceXs
+
+                readonly property bool any: Controller.rows.selectedCount > 0
+                id: actions
+
+                AppButton {
+                    compact: true
+                    text: "+ Tambah baris"
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: "Tambah baris di bawah baris yang dipilih, atau di akhir tabel"
+                    onClicked: rowList.positionViewAtIndex(Controller.rows.addRow(), ListView.Contain)
+                }
+                AppButton {
+                    compact: true
+                    text: "Duplikat"
+                    enabled: actions.any
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: "Salin baris yang dipilih."
+                    onClicked: Controller.rows.duplicateSelected()
+                }
+                AppButton {
+                    compact: true
+                    text: "↑ Naik"
+                    enabled: actions.any
+                    onClicked: Controller.rows.moveSelected(-1)
+                }
+                AppButton {
+                    compact: true
+                    text: "↓ Turun"
+                    enabled: actions.any
+                    onClicked: Controller.rows.moveSelected(1)
+                }
+                AppButton {
+                    compact: true
+                    text: "Urutkan tanggal"
+                    enabled: Controller.rows.count > 1
+                    onClicked: Controller.rows.sortByDate()
+                }
+                AppButton {
+                    compact: true
+                    text: "Urungkan"
+                    enabled: Controller.rows.canUndo
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: "Batalkan perubahan terakhir di tabel"
+                    onClicked: Controller.rows.undo()
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Text {
+                    text: actions.any ? Controller.rows.selectedCount + " dipilih" : Controller.rows.count + " baris"
+                    color: Theme.muted
+                    font.pixelSize: Theme.fontSizeSmall
+                    rightPadding: Theme.spaceSm
+                }
+                AppButton {
+                    compact: true
+                    text: "Hapus"
+                    variant: actions.any ? "danger" : "outline"
+                    enabled: actions.any
+                    onClicked: Controller.rows.removeSelected()
+                }
+                AppButton {
+                    compact: true
+                    text: "Hapus semua"
+                    enabled: Controller.rows.count > 0
+                    onClicked: Controller.clearRows()
+                }
+            }
+
             ListView {
                 id: rowList
                 Layout.fillWidth: true
@@ -155,6 +224,19 @@ Item {
                         anchors.rightMargin: Theme.spaceXs
                         anchors.topMargin: Theme.spaceXs
                         spacing: Theme.columnGap
+
+                        AppCheckBox {
+                            checked: Controller.rows.count > 0 && Controller.rows.selectedCount === Controller.rows.count
+                            Accessible.name: "Pilih semua baris"
+                            onToggled: Controller.rows.selectAll(checked)
+                        }
+                        Text {
+                            Layout.preferredWidth: Theme.numberWidth
+                            text: "No"
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.DemiBold
+                        }
 
                         Repeater {
                             model: ["Tanggal", "Mulai", "Selesai", "Keterangan", "File", "Tipe", "Lokasi", "Berita", "Dosen Tambahan"]
@@ -197,6 +279,8 @@ Item {
                     required property string dosen
                     required property string uploadStatus
                     required property string uploadError
+                    required property bool selected
+                    required property string number
 
                     width: rowList.contentWidth
                     height: 46
@@ -241,6 +325,21 @@ Item {
                         anchors.leftMargin: Theme.spaceXs
                         anchors.rightMargin: Theme.spaceXs
                         spacing: Theme.columnGap
+
+                        AppCheckBox {
+                            Layout.leftMargin: Theme.spaceXs
+                            Layout.rightMargin: -Theme.spaceXs
+                            checked: rowRoot.selected
+                            Accessible.name: "Pilih baris " + rowRoot.number
+                            onToggled: Controller.rows.setSelected(rowRoot.index, checked)
+                        }
+                        Text {
+                            Layout.preferredWidth: Theme.numberWidth
+                            text: rowRoot.number
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.DemiBold
+                        }
 
                         AppTextField {
                             compact: true
@@ -293,7 +392,7 @@ Item {
                             compact: true
                             Layout.preferredWidth: Theme.columnWidths[5]
                             model: page.tipeValues
-                            currentIndex: Math.max(0, page.tipeValues.indexOf(rowRoot.tipe))
+                            currentIndex: page.tipeValues.indexOf(rowRoot.tipe)
                             onActivated: Controller.rows.setField(rowRoot.index, "tipe", currentText)
                         }
 
@@ -308,7 +407,7 @@ Item {
                             compact: true
                             Layout.preferredWidth: Theme.columnWidths[7]
                             model: page.beritaValues
-                            currentIndex: Math.max(0, page.beritaValues.indexOf(rowRoot.berita))
+                            currentIndex: page.beritaValues.indexOf(rowRoot.berita)
                             onActivated: Controller.rows.setField(rowRoot.index, "berita", currentText)
                         }
 
