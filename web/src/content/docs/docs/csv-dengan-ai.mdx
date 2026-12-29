@@ -1,0 +1,34 @@
+---
+title: Buat CSV dengan AI
+description: Ubah catatan kegiatanmu menjadi CSV dengan ChatGPT, Gemini, atau Claude.
+---
+
+import { Code } from '@astrojs/starlight/components';
+import { csvPrompt } from '../../../data/prompt';
+
+Cara tercepat membuat CSV adalah meminta bantuan AI. Kamu cukup menulis kegiatanmu dengan bahasa biasa.
+
+1. Buka ChatGPT, Gemini, Claude, atau AI lain yang biasa kamu pakai.
+2. Salin prompt di bawah, lalu tempel.
+3. Tulis catatan kegiatanmu di bagian akhir, lalu kirim.
+4. Simpan hasilnya sebagai `logbook.csv`.
+
+## Prompt
+
+<Code code={csvPrompt} lang="text" wrap />
+
+## Contoh catatan
+
+```text
+2 September, jam 8 sampai 4 sore di kantor Bogor: kenalan sama tim dan bagi tugas. Bukti: rapat-tim.jpg
+3 September, jam 7 sampai 8 malam lewat Zoom: bimbingan mingguan dengan dosen. Bukti: bimbingan.png
+```
+
+## Sebelum dikirim
+
+- Baca lagi setiap baris. AI bisa salah menulis tanggal, jam, atau isi kegiatan.
+- Taruh file bukti di folder `files`, dan pastikan namanya sama dengan kolom `file`.
+- Jangan tulis password atau data pribadi di chat AI.
+- Kirim satu atau dua baris dulu, lalu cek hasilnya di portal.
+
+Penjelasan kolom ada di [format CSV](../format-csv/).
