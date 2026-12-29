@@ -1,8 +1,7 @@
 export const repo = 'https://github.com/insanansharyrasul/ipb_auto_logbook';
 const latest = `${repo}/releases/latest/download`;
 
-// Set to true once a release includes IPB-Auto-Logbook-Setup.exe. v3.7.0 does not.
-const hasWindowsSetup = false;
+const hasWindowsSetup = true;
 
 export const downloads = [
   hasWindowsSetup
