@@ -7,6 +7,10 @@
 [![Build Multiplatform](https://github.com/insanansharyrasul/ipb_auto_logbook/actions/workflows/build.yml/badge.svg)](https://github.com/insanansharyrasul/ipb_auto_logbook/actions)
 [![GPL v3 License](https://img.shields.io/badge/License-GPL_v3-blue.svg)](LICENSE)
 
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-Setup.exe-0078D4?style=for-the-badge)](https://github.com/insanansharyrasul/ipb_auto_logbook/releases/latest/download/IPB-Auto-Logbook-Setup.exe)
+
+[Other systems and the Chrome extension](#quick-start-no-python-needed)
+
 **Automated logbook filling tool for IPB University Student Portal.** Powered by *Playwright* for browser automation, equipped with an interactive desktop interface (*PyQt6*), and a Chrome Extension (*Manifest V3*).
 
 **Hassle-free daily logbook filling.** This project is designed for IPB students who want to batch fill activity logbooks (such as MBKM, internships, capstone, etc.) using a CSV file. You can run it as an interactive desktop GUI application, a fast terminal-based CLI script, or a *Chrome Extension* that runs directly in your active browser window without needing Python.
@@ -62,16 +66,17 @@ Download the file for your system from the [latest release](https://github.com/i
 
 | System           | File                                   |
 | :--------------- | :------------------------------------- |
-| Windows          | `IPB-Auto-Logbook-Windows.zip`         |
+| Windows          | `IPB-Auto-Logbook-Setup.exe`           |
+| Windows, no install | `IPB-Auto-Logbook-Windows.zip`      |
 | Linux            | `IPB-Auto-Logbook-Linux.tar.gz`        |
 | macOS            | `IPB-Auto-Logbook-macOS.zip`           |
 | Chrome Extension | `IPB-Auto-Logbook-Chrome-Extension.zip` |
 
 For the desktop app:
 
-1. Extract the archive into its own folder.
-2. Run `IPB-Auto-Logbook`.
-3. In the **Isi Logbook** tab, log in, pick your activity and CSV, then press **Start**. **Buka folder data** opens the folder with a sample `data.csv` and `files/`.
+1. On Windows, run the setup file. For an archive, extract it into its own folder.
+2. Open **IPB Auto Logbook**. The app is not signed, so Windows may show a warning first: choose **More info**, then **Run anyway**.
+3. In the **Isi Logbook** tab, log in, pick your activity and CSV, then press **Start**. **Buka folder data** opens the folder with a sample `data.csv` and `files/`. The setup file puts them in `Documents\IPB Auto Logbook`, and updating or uninstalling leaves that folder alone.
 
 For the Chrome Extension, extract it and follow [Option 2](#option-2-chrome-extension-recommended), selecting the extracted folder.
 

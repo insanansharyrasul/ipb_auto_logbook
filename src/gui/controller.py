@@ -759,7 +759,7 @@ class AppController(QObject):
     # PyQt6 wheel does not ship, so file pickers use the QtWidgets dialog.
     def _choose_file(self, title: str, filters: list[str], save_suffix: str = "") -> str:
         """Local path the user picked, or "" if cancelled. save_suffix makes it a save dialog."""
-        dialog = QFileDialog(None, title)
+        dialog = QFileDialog(None, title, resolve_to_absolute_path("."))
         dialog.setNameFilters(filters)
         if save_suffix:
             dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
