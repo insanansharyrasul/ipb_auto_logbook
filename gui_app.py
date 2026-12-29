@@ -45,7 +45,7 @@ def _enable_qml_hot_reload(
         _watch_files()
         old_roots = list(engine.rootObjects())
         old_win = old_roots[-1] if old_roots else None
-        tab = old_win.property("currentTab") if old_win is not None else 2
+        tab = old_win.property("currentTab") if old_win is not None else 0
         geom = (
             (
                 old_win.property("x"),
@@ -64,7 +64,7 @@ def _enable_qml_hot_reload(
             return
 
         new_win = roots[-1]
-        new_win.setProperty("currentTab", tab if tab is not None else 2)
+        new_win.setProperty("currentTab", tab if tab is not None else 0)
         if geom is not None:
             x, y, w, h = geom
             new_win.setProperty("x", x)
@@ -93,6 +93,7 @@ def main() -> None:
     if preview:
         controller.load_preview_data()
     else:
+        controller.load_settings()
         controller.check_for_updates(APP_VERSION)
 
     qmlRegisterSingletonInstance("App", 1, 0, "Controller", controller)
@@ -103,7 +104,6 @@ def main() -> None:
         sys.exit(1)
 
     if preview:
-        engine.rootObjects()[0].setProperty("currentTab", 2)
         _enable_qml_hot_reload(app, engine, MAIN_QML.parent)
 
     app.aboutToQuit.connect(controller.shutdown)
