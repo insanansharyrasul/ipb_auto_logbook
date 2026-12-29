@@ -27,7 +27,7 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "dist\IPB-Auto-Logbook\IPB-Auto-Logbook.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\IPB-Auto-Logbook\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "data.csv"; DestDir: "{userdocs}\IPB Auto Logbook"; Flags: onlyifdoesntexist uninsneveruninstall
-Source: "files\example*"; DestDir: "{userdocs}\IPB Auto Logbook\files"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "files\contoh-bukti-*.png"; DestDir: "{userdocs}\IPB Auto Logbook\files"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
