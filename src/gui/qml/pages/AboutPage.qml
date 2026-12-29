@@ -44,7 +44,7 @@ Item {
                 Repeater {
                     model: [
                         "1. Siapkan CSV dengan kolom tanggal, mulai, selesai, keterangan, file, tipe, lokasi, berita. Contohnya data.csv: klik Buka folder data di tab Isi Logbook.",
-                        "2. Taruh file bukti (PNG, JPG atau PDF, maksimal 10 MB) di folder files/ yang ada di folder data itu, lalu tulis namanya di kolom file, misalnya files/bukti-01.png.",
+                        "2. Taruh file bukti (PNG, JPG atau PDF, maksimal 10 MB) di folder files/ yang ada di folder data itu, lalu tulis namanya di kolom file, misalnya files/bukti-01.png. Folder files/ di sebelah CSV-mu juga bisa dipakai.",
                         "3. Di tab Isi Logbook, masukkan username dan password portal, lalu klik Masuk & ambil aktivitas.",
                         "4. Cari aktivitas dengan nama kegiatannya, klik, lalu centang Dosen Penggerak.",
                         "5. Pilih CSV. Untuk percobaan pertama, pakai CSV berisi satu atau dua baris saja.",
