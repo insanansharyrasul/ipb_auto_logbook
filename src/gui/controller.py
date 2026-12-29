@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import queue
 import re
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
@@ -29,6 +30,7 @@ from src.automator import (
     BERITA_OPTIONS,
     CSV_COLUMNS,
     EntryOutcome,
+    HiddenBrowser,
     LogbookAutomator,
     LogbookConfig,
     RunSummary,
@@ -569,7 +571,47 @@ class FailedEntriesModel(QAbstractListModel):
         return [(item.row_index, item.status, item.error) for item in self._items]
 
 
-class _RunWorker(QThread):
+class _PortalThread(QThread):
+    """Runs portal jobs one at a time and keeps their hidden browser open in between."""
+
+    _IDLE_SECONDS = 300
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._jobs: queue.Queue = queue.Queue()
+
+    def submit(self, job) -> None:
+        self._jobs.put(job)
+        if not self.isRunning():
+            self.start()
+
+    def quit_after_jobs(self, wait_ms: int) -> None:
+        if self.isRunning():
+            self._jobs.put(None)
+            self.wait(wait_ms)
+
+    def run(self) -> None:
+        browser = HiddenBrowser()
+        while True:
+            try:
+                job = self._jobs.get(timeout=self._IDLE_SECONDS if browser.is_open else None)
+            except queue.Empty:
+                browser.close()
+                continue
+            if job is None:
+                break
+            job(browser)
+        browser.close()
+
+
+def _warm_up(browser: HiddenBrowser) -> None:
+    try:
+        browser.open()
+    except Exception:
+        pass  # The first real step reports the same problem to the user.
+
+
+class _RunWorker(QObject):
     """Runs the automator off the UI thread, relaying its callbacks as signals."""
 
     progress = pyqtSignal(int, int, str)
@@ -593,8 +635,13 @@ class _RunWorker(QThread):
             session=session,
         )
 
-    def run(self) -> None:
+    def run(self, browser: HiddenBrowser) -> None:
         try:
+            if self.automator.config.mode == "experimental":
+                self.automator.browser = browser
+            else:
+                # Playwright cannot run twice on one thread, and Human mode opens its own window.
+                browser.close()
             ok = self.automator.run()
             self.done.emit(ok, self.automator.last_summary)
         except Exception as exc:  # pragma: no cover - defensive thread boundary
@@ -602,11 +649,12 @@ class _RunWorker(QThread):
             self.done.emit(False, self.automator.last_summary)
 
 
-class _FetchWorker(QThread):
+class _FetchWorker(QObject):
     """Reads activities or dosen from the portal off the UI thread."""
 
     done = pyqtSignal(str, object)
     failed = pyqtSignal(str)
+    finished = pyqtSignal()
 
     def __init__(self, config: LogbookConfig, what: str, session: dict | None, log) -> None:
         super().__init__()
@@ -614,12 +662,14 @@ class _FetchWorker(QThread):
         self.automator = LogbookAutomator(config, session=session)
         self.automator._log_cb = log
 
-    def run(self) -> None:
+    def run(self, browser: HiddenBrowser) -> None:
         try:
+            self.automator.browser = browser
             fetch = getattr(self.automator, f"fetch_{self._what}")
             self.done.emit(self._what, fetch())
         except Exception as exc:
             self.failed.emit(str(exc) if type(exc) is RuntimeError else _short_error(exc))
+        self.finished.emit()
 
 
 def _settings_path() -> Path:
@@ -704,6 +754,7 @@ class AppController(QObject):
         self._data_message_kind = "idle"
         self._has_unsaved_changes = False
         self._worker: _RunWorker | None = None
+        self._portal = _PortalThread()
         self._last_run_csv_path = ""
         self._loaded_csv_path = ""
         self._last_run_raw_csv_path = ""
@@ -798,6 +849,15 @@ class AppController(QObject):
             self._dosen_options = []
             self.portalChanged.emit()
 
+    def _activity_url(self, config: LogbookConfig) -> str:
+        """Logbook link of the chosen activity, or "" when the list did not give a usable one."""
+        wanted = (config.row_number, config.semester, config.activity_name)
+        for activity in self._activities:
+            if (activity["no"], activity["semester"], activity["nama"]) == wanted:
+                url = activity.get("url", "")
+                return url if url.startswith(LogbookAutomator.PORTAL_HOME + "Kegiatan/LogAktivitasKampusMerdeka/Index/") else ""
+        return ""
+
     def _fetch(self, what: str) -> None:
         if self._running or self._fetcher is not None:
             return
@@ -808,10 +868,11 @@ class AppController(QObject):
         self._fetch_error = ""
         self._session_login = self._login_key()
         self._fetcher = _FetchWorker(config, what, self._session, self._fetchLog.emit)
+        self._fetcher.automator.known_url = self._activity_url(config)
         self._fetcher.done.connect(self._on_fetched)
         self._fetcher.failed.connect(self._on_fetch_failed)
         self._fetcher.finished.connect(self._on_fetch_finished)
-        self._fetcher.start()
+        self._portal.submit(self._fetcher.run)
         self.portalChanged.emit()
 
     def _on_fetched(self, what: str, items: list) -> None:
@@ -1124,6 +1185,7 @@ class AppController(QObject):
     ) -> None:
         self.save_settings()
         self._worker = _RunWorker(config, entries=entries, session=self._session)
+        self._worker.automator.known_url = self._activity_url(config)
         self._worker.progress.connect(self._on_progress)
         self._worker.log.connect(self._append_log)
         self._worker.entry_outcome.connect(self._on_entry_outcome)
@@ -1136,7 +1198,7 @@ class AppController(QObject):
         self._set_running(True)
         self._clear_log()
         self._log(start_log)
-        self._worker.start()
+        self._portal.submit(self._worker.run)
 
     def _validated_config(self, *, require_csv: bool) -> LogbookConfig | None:
         # Keep inline feedback in sync with Start (disk) or Retry (queued rows).
@@ -1201,7 +1263,7 @@ class AppController(QObject):
 
     @pyqtSlot()
     def stop(self) -> None:
-        if self._worker is None or not self._worker.isRunning():
+        if self._worker is None:
             return
         self._worker.automator.stop()
         self._stopping = True
@@ -1304,11 +1366,13 @@ class AppController(QObject):
     def shutdown(self) -> None:
         if not self._preview:
             self.save_settings()
-        if self._fetcher is not None:
-            self._fetcher.wait(3000)
-        if self._worker is not None and self._worker.isRunning():
+        if self._worker is not None:
             self._worker.automator.stop()
-            self._worker.wait(3000)
+        self._portal.quit_after_jobs(3000)
+
+    def warm_up_portal(self) -> None:
+        """Start the hidden browser early, so the first portal step does not wait for it."""
+        self._portal.submit(_warm_up)
 
     # ------------------------------------------------------------------
     # Internals

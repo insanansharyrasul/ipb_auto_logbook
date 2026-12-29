@@ -9,6 +9,7 @@ import random
 import re
 import sys
 import threading
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -476,6 +477,54 @@ class LogbookConfig:
         return cls(password="", **kwargs)
 
 
+class HiddenBrowser:
+    """One hidden browser kept open between portal steps, because starting and closing one is slow.
+
+    Playwright objects only work on the thread that created them, so use an instance on one thread.
+    """
+
+    def __init__(self) -> None:
+        self._playwright = self._browser = None
+
+    @property
+    def is_open(self) -> bool:
+        return self._browser is not None
+
+    def open(self) -> None:
+        if self._browser is not None:
+            return
+        self._playwright = sync_playwright().start()
+        try:
+            config = LogbookConfig(mode="experimental")
+            self._browser = LogbookAutomator(config)._launch_browser(self._playwright)
+        except Exception:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        playwright, self._playwright, self._browser = self._playwright, None, None
+        if playwright is not None:
+            playwright.stop()
+
+    @contextmanager
+    def page(self, session: Optional[dict]):
+        self.open()
+        try:
+            page = self._browser.new_page(storage_state=session)
+        except PlaywrightError:
+            # Edge was closed or crashed since the last step.
+            self.close()
+            self.open()
+            page = self._browser.new_page(storage_state=session)
+        try:
+            yield page
+        finally:
+            try:
+                page.close()
+            except PlaywrightError:
+                self.close()
+
+
 class LogbookAutomator:
     """Orchestrates Playwright-based logbook automation.
 
@@ -508,6 +557,10 @@ class LogbookAutomator:
         )
         self._stop_flag = threading.Event()
         self._logbook_url = ""
+        # Logbook page of the chosen activity, when this session already read it from the portal.
+        self.known_url = ""
+        self.browser: Optional[HiddenBrowser] = None
+        self._html_only = clean_string(self.config.mode) == "experimental"
         self._existing_keys: set[str] = set()
         self._current_pos = 0
         self.last_summary = RunSummary()
@@ -635,8 +688,7 @@ class LogbookAutomator:
         # Leaving the sync_playwright() block closes the browser on every exit path.
         self._current_pos = 0
         try:
-            with sync_playwright() as p:
-                page = self._launch_browser(p).new_page(storage_state=self.session)
+            with self._new_page() as page:
                 self._install_page_optimizations(page)
 
                 if mode == "experimental":
@@ -819,14 +871,15 @@ class LogbookAutomator:
         return self._stop_flag.wait(seconds)
 
     def _install_page_optimizations(self, page) -> None:
-        """Abort third-party analytics requests that slow down portal page loads."""
+        """Skip requests the run does not need, because the portal serves them slowly."""
         route_fn = getattr(page, "route", None)
         if not callable(route_fn):
             return
         try:
             def _handle(route):
                 url = route.request.url
-                if any(host in url for host in _BLOCKED_ANALYTICS_HOSTS):
+                needed = not self._html_only or route.request.resource_type in ("document", "xhr", "fetch")
+                if not needed or any(host in url for host in _BLOCKED_ANALYTICS_HOSTS):
                     route.abort()
                 else:
                     route.continue_()
@@ -885,7 +938,7 @@ class LogbookAutomator:
             try:
                 return p.chromium.launch(
                     channel=channel,
-                    headless=self.config.headless,
+                    headless=self.config.headless or self._html_only,
                 )
             except Exception as e:
                 error = e
@@ -913,32 +966,64 @@ class LogbookAutomator:
         self._log_cb(f"❌ {message}")
         return False
 
-    def _open_portal(self, p):
-        """Log in without a visible window and return the page."""
-        page = self._launch_browser(p).new_page(storage_state=self.session)
+    @contextmanager
+    def _new_page(self):
+        if self.browser is not None:
+            with self.browser.page(self.session) as page:
+                yield page
+        else:
+            with sync_playwright() as p:
+                yield self._launch_browser(p).new_page(storage_state=self.session)
+
+    def _open_portal(self, page) -> None:
+        """Prepare a page for reading; logs in unless known_url makes that needless."""
+        self._html_only = True
         self._install_page_optimizations(page)
-        if not self._login(page):
+        if not self._use_known_url() and not self._login(page):
             raise RuntimeError(self.error)
-        return page
+
+    def _use_known_url(self) -> bool:
+        if not (self.session and self.known_url):
+            return False
+        self._logbook_url = self.known_url
+        return True
+
+    def _open_known_logbook(self, page) -> Optional[dict]:
+        """Form metadata straight from the known page; None means go through login and the list."""
+        if not self._use_known_url():
+            return None
+        try:
+            return self._fetch_experimental_state(page)
+        except Exception as exc:
+            self._log_cb(f"⚠ {_short_error(exc)} Membuka lewat daftar aktivitas...")
+            return None
 
     def fetch_activities(self) -> list[dict[str, str]]:
         """Activities listed on the portal. Raises RuntimeError with a readable message."""
         self.config = replace(self.config, headless=True)
-        with sync_playwright() as p:
-            page = self._open_portal(p)
+        with self._new_page() as page:
+            self._open_portal(page)
             if page.url != self.PORTAL_AKTIVITAS:
                 self._goto(page, self.PORTAL_AKTIVITAS)
-            return self._read_activities(page)
+            activities = self._read_activities(page)
+            if not activities or not all(a["no"] and a["nama"] for a in activities):
+                # The list may be filled in by the portal's scripts.
+                self._html_only = False
+                self._goto(page, self.PORTAL_AKTIVITAS)
+                activities = self._read_activities(page)
+            return activities
 
     def fetch_dosen(self) -> list[str]:
         """Dosen Penggerak offered by the selected activity's form."""
         # Experimental mode skips the pauses that Human mode adds between clicks.
         self.config = replace(self.config, headless=True, mode="experimental")
-        with sync_playwright() as p:
-            page = self._open_portal(p)
-            if not self._navigate_to_logbook_index(page):
-                raise RuntimeError(self.error)
-            state = self._safe_refresh_experimental_state(page)
+        with self._new_page() as page:
+            self._open_portal(page)
+            state = self._open_known_logbook(page)
+            if state is None:
+                if not (self._login(page) and self._navigate_to_logbook_index(page)):
+                    raise RuntimeError(self.error)
+                state = self._safe_refresh_experimental_state(page)
             if state is None:
                 raise RuntimeError("Form logbook aktivitas ini tidak bisa dibuka. Coba buka di portal.")
             return [d["label"] for d in state["meta"]["dosenList"] if d["label"]]
@@ -951,7 +1036,8 @@ class LogbookAutomator:
         return page.locator("table").first.locator("tbody tr").evaluate_all(
             r"""trs => trs.filter(tr => tr.cells.length > 1).map(tr => {
               const cell = i => (tr.cells[i]?.textContent || '').trim().replace(/\s+/g, ' ');
-              return {no: cell(0), semester: cell(1), nama: cell(2), waktu: cell(5), status: cell(7)};
+              return {no: cell(0), semester: cell(1), nama: cell(2), waktu: cell(5), status: cell(7),
+                      url: tr.querySelectorAll('a[href]')[2]?.href || ''};
             })"""
         )
 
@@ -980,6 +1066,7 @@ class LogbookAutomator:
                 return True
             except Exception as exc:
                 reason = _short_error(exc)
+                self._html_only = False
                 if attempt == 2 or self._retry_backoff(2):
                     break
                 self._log_cb(f"⚠ {reason}")
@@ -1041,6 +1128,19 @@ class LogbookAutomator:
 
     def _navigate_to_logbook_index(self, page) -> bool:
         """Navigate from Aktivitas list to the target activity's logbook Index page."""
+        if self._open_logbook_from_list(page):
+            return True
+        if not self._html_only:
+            return False
+        self._log_cb("🔄 Mencoba lagi dengan halaman portal lengkap...")
+        self._html_only = False
+        try:
+            self._goto(page, self.PORTAL_AKTIVITAS)
+        except PlaywrightError as exc:
+            return self._fail(f"Halaman aktivitas tidak bisa dibuka: {_short_error(exc)}")
+        return self._open_logbook_from_list(page)
+
+    def _open_logbook_from_list(self, page) -> bool:
         self._log_cb("Navigating to logbook...")
         try:
             if clean_string(self.config.mode) != "experimental":
@@ -1049,7 +1149,7 @@ class LogbookAutomator:
             activity_url = page.url
             row = self._activity_row(page)
             try:
-                row.wait_for(timeout=10000)  # strict: raises unless exactly one row matches
+                row.wait_for(timeout=1000 if self._html_only else 10000)  # strict: raises unless exactly one row matches
             except PlaywrightError:
                 return self._fail(self._activity_error(page))
             if clean_string(self.config.mode) != "experimental":
@@ -1441,12 +1541,13 @@ class LogbookAutomator:
             f"⚡ Experimental mode aktif (direct HTTP POST, {delay_desc}). "
             "Mode ini jauh lebih cepat, tetapi berisiko terkena rate limit atau perubahan form portal."
         )
-        if not (self._login(page) and self._navigate_to_logbook_index(page)):
-            self.last_summary.aborted = True
-            self.last_summary.abort_reason = "Login atau navigasi ke halaman logbook gagal."
-            return None
-
-        state = self._safe_refresh_experimental_state(page)
+        state = self._open_known_logbook(page)
+        if state is None:
+            if not (self._login(page) and self._navigate_to_logbook_index(page)):
+                self.last_summary.aborted = True
+                self.last_summary.abort_reason = "Login atau navigasi ke halaman logbook gagal."
+                return None
+            state = self._safe_refresh_experimental_state(page)
         if state is None:
             self.last_summary.aborted = True
             self.last_summary.abort_reason = "Gagal membaca metadata form logbook."
@@ -2280,6 +2381,17 @@ if __name__ == "__main__":
         assert "wajib diisi" in blank.last_summary.abort_reason
 
     # Match whole cells in the No and Tahun Semester columns only.
+    hidden = HiddenBrowser()
+    with hidden.page(None) as page:
+        assert page.evaluate("1 + 1") == 2
+    first = hidden._browser
+    with hidden.page(None):
+        assert hidden._browser is first, "steps share one browser"
+    first.close()
+    with hidden.page(None) as page:
+        assert page.evaluate("1 + 1") == 2, "a dead browser is replaced"
+    hidden.close()
+
     genap, ganjil = "2026/2027 Semester Genap", "2025/2026 Semester Ganjil"
     selection_errors: list[str] = []
     with sync_playwright() as p:
@@ -2365,8 +2477,9 @@ if __name__ == "__main__":
         assert "Ada 2 aktivitas" in double, double
         listed = LogbookAutomator(LogbookConfig())._read_activities(page)
         assert listed[0] == {
-            "no": "11", "semester": genap, "nama": "Magang", "waktu": "01 Sep - 30 Sep 2026", "status": "Aktif"
-        }, listed[0]
+            "no": "11", "semester": genap, "nama": "Magang", "waktu": "01 Sep - 30 Sep 2026", "status": "Aktif",
+            "url": listed[0]["url"],
+        } and listed[0]["url"].endswith("/Index/11"), listed[0]
         for name, expected in (("Magang", 1), ("Magang Lain", 0)):
             named = LogbookAutomator(LogbookConfig(row_number="4", semester=genap, activity_name=name))
             assert named._activity_row(page).count() == expected
