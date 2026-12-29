@@ -11,12 +11,15 @@ from PyQt6.QtCore import (
     QAbstractListModel,
     QModelIndex,
     QObject,
+    QStandardPaths,
     QThread,
     Qt,
+    QUrl,
     pyqtProperty,
     pyqtSignal,
     pyqtSlot,
 )
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from src.automator import (
@@ -27,10 +30,12 @@ from src.automator import (
     LogbookConfig,
     RunSummary,
     TIPE_OPTIONS,
+    _short_error,
     clean_string,
     is_blank_row,
     read_csv_rows,
     resolve_to_absolute_path,
+    split_dosen,
 )
 
 _ROLE0 = int(Qt.ItemDataRole.UserRole)
@@ -422,6 +427,7 @@ class _RunWorker(QThread):
         self,
         config: LogbookConfig,
         entries: list[tuple[int, dict[str, str]]] | None = None,
+        session: dict | None = None,
     ) -> None:
         super().__init__()
         self.automator = LogbookAutomator(
@@ -430,6 +436,7 @@ class _RunWorker(QThread):
             log_callback=self.log.emit,
             entry_callback=self.entry_outcome.emit,
             entries=entries,
+            session=session,
         )
 
     def run(self) -> None:
@@ -441,6 +448,31 @@ class _RunWorker(QThread):
             self.done.emit(False, self.automator.last_summary)
 
 
+class _FetchWorker(QThread):
+    """Reads activities or dosen from the portal off the UI thread."""
+
+    done = pyqtSignal(str, object)
+    failed = pyqtSignal(str)
+
+    def __init__(self, config: LogbookConfig, what: str, session: dict | None, log) -> None:
+        super().__init__()
+        self._what = what
+        self.automator = LogbookAutomator(config, session=session)
+        self.automator._log_cb = log
+
+    def run(self) -> None:
+        try:
+            fetch = getattr(self.automator, f"fetch_{self._what}")
+            self.done.emit(self._what, fetch())
+        except Exception as exc:
+            self.failed.emit(str(exc) if type(exc) is RuntimeError else _short_error(exc))
+
+
+def _settings_path() -> Path:
+    folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+    return Path(folder) / "settings.json"
+
+
 def _config_errors(config: LogbookConfig, *, require_csv: bool) -> dict[str, str]:
     """Validate trimmed GUI values, keyed by the corresponding QML properties."""
     errors = {}
@@ -449,13 +481,11 @@ def _config_errors(config: LogbookConfig, *, require_csv: bool) -> dict[str, str
     if not config.password:
         errors["password"] = "Password wajib diisi."
     if not config.row_number:
-        errors["rowNumber"] = "Isi Row Number sesuai kolom 'No' di halaman Aktivitas."
+        errors["rowNumber"] = "Pilih aktivitas dulu."
     elif not (config.row_number.isascii() and config.row_number.isdecimal()):
         errors["rowNumber"] = "Row Number hanya boleh berisi angka."
     if not config.semester:
-        errors["semester"] = (
-            "Isi Semester sesuai kolom 'Tahun Semester' di halaman Aktivitas."
-        )
+        errors["semester"] = "Pilih aktivitas dulu."
     if require_csv and not config.csv_path:
         errors["csvPath"] = "Pilih file CSV untuk memulai otomasi."
     return errors
@@ -486,12 +516,15 @@ class AppController(QObject):
     logTextChanged = pyqtSignal()
     dataMessageChanged = pyqtSignal()
     unsavedChangesChanged = pyqtSignal()
+    portalChanged = pyqtSignal()
+    _fetchLog = pyqtSignal(str)
 
     username = _config_prop(str, "username", configChanged)
     password = _config_prop(str, "password", configChanged)
     dosen = _config_prop(str, "dosen", configChanged)
     rowNumber = _config_prop(str, "row_number", configChanged)
     semester = _config_prop(str, "semester", configChanged)
+    activityName = _config_prop(str, "activity_name", configChanged)
     csvPath = _config_prop(str, "csv_path", configChanged)
     headless = _config_prop(bool, "headless", configChanged)
     saveDelay = _config_prop(int, "save_delay", configChanged)
@@ -504,6 +537,7 @@ class AppController(QObject):
         super().__init__()
         self._config = LogbookConfig()
         self._require_csv = True
+        self._preview = False
         self._running = False
         self._stopping = False
         self._status_text = "Ready"
@@ -522,6 +556,140 @@ class AppController(QObject):
         self._failed_entries = FailedEntriesModel()
         self._rows_model.modified.connect(self._mark_unsaved)
         self._rows_model.rowFieldEdited.connect(self._on_row_field_edited)
+        self._fetcher: _FetchWorker | None = None
+        self._fetch_error = ""
+        self._activities: list[dict[str, str]] = []
+        self._dosen_options: list[str] = []
+        self._session: dict | None = None
+        self._session_login = ("", "")
+        self._fetchLog.connect(self._append_log)
+        self.configChanged.connect(self._forget_other_login)
+
+    @pyqtProperty(bool, notify=portalChanged)
+    def fetching(self) -> bool:
+        return self._fetcher is not None
+
+    @pyqtProperty(str, notify=portalChanged)
+    def fetchError(self) -> str:
+        return self._fetch_error
+
+    @pyqtProperty("QVariantList", notify=portalChanged)
+    def activities(self) -> list[dict[str, str]]:
+        return self._activities
+
+    @pyqtProperty("QStringList", notify=portalChanged)
+    def dosenOptions(self) -> list[str]:
+        return self._dosen_options
+
+    @pyqtProperty("QStringList", notify=configChanged)
+    def selectedDosen(self) -> list[str]:
+        return split_dosen(self._config.dosen)
+
+    @pyqtSlot()
+    def fetchActivities(self) -> None:
+        self._dosen_options = []
+        self._fetch("activities")
+
+    @pyqtSlot(str, str, str)
+    def selectActivity(self, no: str, semester: str, name: str) -> None:
+        self._config = replace(self._config, row_number=no, semester=semester, activity_name=name)
+        self.configChanged.emit()
+        self._dosen_options = []
+        self._fetch("dosen")
+
+    @pyqtSlot(str, bool)
+    def toggleDosen(self, name: str, checked: bool) -> None:
+        names = [n for n in split_dosen(self._config.dosen) if n != name]
+        self.dosen = "; ".join([*names, name] if checked else names)
+
+    def _login_key(self) -> tuple[str, str]:
+        return self._config.username.strip(), self._config.password.strip()
+
+    def _forget_other_login(self) -> None:
+        """Drop portal data that belongs to a different username or password."""
+        if self._session is not None and self._session_login != self._login_key():
+            self._session = None
+            self._activities = []
+            self._dosen_options = []
+            self.portalChanged.emit()
+
+    def _fetch(self, what: str) -> None:
+        if self._running or self._fetcher is not None:
+            return
+        config = self._gather_config()
+        if not (config.username and config.password):
+            self.configValidationFailed.emit()
+            return
+        self._fetch_error = ""
+        self._session_login = self._login_key()
+        self._fetcher = _FetchWorker(config, what, self._session, self._fetchLog.emit)
+        self._fetcher.done.connect(self._on_fetched)
+        self._fetcher.failed.connect(self._on_fetch_failed)
+        self._fetcher.finished.connect(self._on_fetch_finished)
+        self._fetcher.start()
+        self.portalChanged.emit()
+
+    def _on_fetched(self, what: str, items: list) -> None:
+        if self._session_login != self._login_key():
+            return
+        if self._fetcher is not None:
+            self._session = self._fetcher.automator.session
+        if what == "activities":
+            self._activities = items
+            if not items:
+                self._fetch_error = "Tidak ada aktivitas di portal untuk akun ini."
+        else:
+            self._dosen_options = items
+            wanted = [n.lower() for n in split_dosen(self._config.dosen)]
+            kept = [name for name in items if any(w in name.lower() for w in wanted)]
+            self.dosen = "; ".join(items if len(items) == 1 else kept)
+            if not items:
+                self._fetch_error = "Aktivitas ini belum punya Dosen Penggerak di portal."
+        self.portalChanged.emit()
+
+    def _on_fetch_failed(self, message: str) -> None:
+        self._fetch_error = message
+        self.portalChanged.emit()
+
+    def _on_fetch_finished(self) -> None:
+        self._fetcher = None
+        self.portalChanged.emit()
+
+    @pyqtSlot()
+    def openDataFolder(self) -> None:
+        folder = Path(resolve_to_absolute_path("."))
+        (folder / "files").mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def load_settings(self) -> None:
+        """Restore the last session's settings. The password is never stored."""
+        path = _settings_path()
+        if path.is_file():
+            try:
+                self._apply_config(LogbookConfig.load_from_file(str(path)))
+            except Exception as exc:
+                self._log(f"⚠ Pengaturan terakhir tidak bisa dibaca: {exc}")
+
+    def save_settings(self) -> None:
+        try:
+            path = _settings_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self._gather_config().save_to_file(str(path))
+        except OSError as exc:
+            self._log(f"⚠ Pengaturan tidak bisa disimpan: {exc}")
+
+    def _apply_config(self, config: LogbookConfig) -> None:
+        self._config = config
+        self._require_csv = True
+        self._dosen_options = []
+        self.configChanged.emit()
+        self.portalChanged.emit()
+        if (
+            config.csv_path
+            and not self._has_unsaved_changes
+            and Path(resolve_to_absolute_path(config.csv_path)).is_file()
+        ):
+            self.loadCsv()
 
     @pyqtProperty("QVariantMap", notify=configChanged)
     def configErrors(self) -> dict[str, str]:
@@ -620,18 +788,9 @@ class AppController(QObject):
         if not (path := self._choose_file("Load config", _JSON_FILTERS)):
             return
         try:
-            config = LogbookConfig.load_from_file(path)  # password blank
-            self._config = config
-            self._require_csv = True
-            self.configChanged.emit()
+            self._apply_config(LogbookConfig.load_from_file(path))
             self.configLoaded.emit()
             self._log(f"Loaded config from {path} (re-enter password)")
-            if (
-                config.csv_path
-                and not self._has_unsaved_changes
-                and Path(resolve_to_absolute_path(config.csv_path)).is_file()
-            ):
-                self.loadCsv()
         except Exception as exc:
             self._log(f"Failed to load config: {exc}")
 
@@ -751,7 +910,8 @@ class AppController(QObject):
         entries: list[tuple[int, dict[str, str]]] | None,
         start_log: str,
     ) -> None:
-        self._worker = _RunWorker(config, entries=entries)
+        self.save_settings()
+        self._worker = _RunWorker(config, entries=entries, session=self._session)
         self._worker.progress.connect(self._on_progress)
         self._worker.log.connect(self._append_log)
         self._worker.entry_outcome.connect(self._on_entry_outcome)
@@ -781,7 +941,7 @@ class AppController(QObject):
 
     @pyqtSlot()
     def start(self) -> None:
-        if self._running:
+        if self._running or self._fetcher is not None:
             return
         config = self._validated_config(require_csv=True)
         if config is None:
@@ -812,7 +972,7 @@ class AppController(QObject):
     @pyqtSlot()
     def retryFailed(self) -> None:  # noqa: N802
         """Re-upload only the selected failed/unprocessed entries."""
-        if self._running:
+        if self._running or self._fetcher is not None:
             return
         entries = self._failed_entries.selected_entries()
         if not entries:
@@ -838,6 +998,19 @@ class AppController(QObject):
 
     def load_preview_data(self) -> None:
         """Populate realistic mock internship rows and outcomes for offline UI preview."""
+        self._preview = True
+        self._activities = [
+            {"no": str(i), "semester": sem, "nama": nama, "waktu": waktu, "status": status}
+            for i, (sem, nama, waktu, status) in enumerate((
+                ("2025/2026 Semester Genap", "Studi Independen, Anggota", "6 Feb - 20 Jun 2026", "Disetujui"),
+                ("2026/2027 Semester Ganjil", "PT Contoh Lama, Anggota", "7 Sep - 4 Des 2026", "Ditolak"),
+                ("2026/2027 Semester Ganjil", "PT Contoh Mitra, Anggota", "7 Sep - 4 Des 2026", "Draft"),
+            ), 1)
+        ]
+        self._dosen_options = ["Dr. Contoh Satu, M.Si.", "Contoh Dua, S.Komp., M.T."]
+        self._config = replace(self._config, username="mahasiswa", dosen=self._dosen_options[0])
+        self.configChanged.emit()
+        self.portalChanged.emit()
         sample_entries = [
             (2, "Onboarding & Pengenalan Tim", "offline", "Kantor Mitra", "kegiatan"),
             (3, "Setup Environment & Repository Project", "offline", "Kantor Mitra", "kegiatan"),
@@ -917,6 +1090,10 @@ class AppController(QObject):
 
     @pyqtSlot()
     def shutdown(self) -> None:
+        if not self._preview:
+            self.save_settings()
+        if self._fetcher is not None:
+            self._fetcher.wait(3000)
         if self._worker is not None and self._worker.isRunning():
             self._worker.automator.stop()
             self._worker.wait(3000)
@@ -1033,6 +1210,31 @@ if __name__ == "__main__":
     ctrl.semester = "Semester Khusus"
     ctrl.rowNumber = " 12 "
     assert not ctrl.configErrors  # Dosen can come from each CSV row.
+
+    ctrl._session, ctrl._session_login = {"cookies": []}, ctrl._login_key()
+    with patch.object(ctrl, "_fetch") as fetch:
+        ctrl.selectActivity("9", "2026/2027 Semester Ganjil", "PT Contoh")
+        fetch.assert_called_once_with("dosen")
+    assert (ctrl.rowNumber, ctrl.activityName) == ("9", "PT Contoh")
+    ctrl.dosen = "Dosen Lama; budi"
+    ctrl._on_fetched("dosen", ["Budi, M.Si.", "Citra, Ph.D."])
+    assert ctrl.selectedDosen == ["Budi, M.Si."], "names from another activity are dropped"
+    ctrl.toggleDosen("Citra, Ph.D.", True)
+    ctrl.toggleDosen("Budi, M.Si.", False)
+    assert ctrl.selectedDosen == ["Citra, Ph.D."]
+    ctrl._on_fetched("activities", [{"no": "9"}])
+    ctrl._session = {"cookies": []}
+    ctrl.username = "other"
+    assert ctrl._session is None and not ctrl.activities, "another login must not reuse the session"
+    ctrl.username = "demo"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        with patch(f"{__name__}._settings_path", return_value=_Path(tmp) / "new" / "settings.json"):
+            ctrl.save_settings()
+            assert "test-only" not in (_Path(tmp) / "new" / "settings.json").read_text()
+            restored = AppController()
+            restored.load_settings()
+            assert restored.activityName == "PT Contoh" and restored.password == ""
 
     rows_sample = [
         {

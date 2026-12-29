@@ -96,6 +96,8 @@ Item {
 
         WheelHandler {
             target: null
+            // Wayland marks two-finger scrolling as synthesized, which is ignored unless TouchPad is accepted.
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: function(ev) {
                 if (failedHover.hovered)
                     return
@@ -122,8 +124,14 @@ Item {
                 anchors.bottomMargin: parent.bottomMargin
                 spacing: Theme.spaceLg
 
+        SetupSection {
+            Layout.fillWidth: true
+            enabled: !Controller.running
+            onAttentionNeeded: runScroll.contentItem.contentY = 0
+        }
+
         Card {
-            title: "Automation"
+            title: "4. Kirim"
             Layout.fillWidth: true
 
             RowLayout {
@@ -133,7 +141,7 @@ Item {
                 AppButton {
                     text: Controller.running ? "■  Stop" : "▶  Start"
                     variant: Controller.running ? "danger" : "success"
-                    enabled: !Controller.stopping
+                    enabled: !Controller.stopping && !Controller.fetching
                     onClicked: {
                         if (Controller.running)
                             Controller.stop()
@@ -144,20 +152,40 @@ Item {
 
                 AppButton {
                     visible: !Controller.running && Controller.failedEntries.count > 0
-                    enabled: Controller.failedEntries.selectedCount > 0
+                    enabled: Controller.failedEntries.selectedCount > 0 && !Controller.fetching
                     text: "↻  Retry"
                     variant: "primary"
                     onClicked: Controller.retryFailed()
                 }
 
                 Text {
+                    Layout.fillWidth: true
                     text: Controller.statusText
                     color: page.statusColor
                     font.pixelSize: Theme.fontSize
                     font.weight: Font.DemiBold
+                    elide: Text.ElideRight
                 }
 
-                Item { Layout.fillWidth: true }
+                RowLayout {
+                    enabled: !Controller.running && !Controller.fetching
+                    spacing: Theme.spaceSm
+
+                    AppButton {
+                        text: "Load Config"
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        ToolTip.text: "Buka pengaturan yang pernah disimpan"
+                        onClicked: Controller.chooseLoadConfig()
+                    }
+                    AppButton {
+                        text: "Save Config"
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        ToolTip.text: "Simpan aktivitas, dosen, CSV dan mode ke file. Password tidak ikut disimpan."
+                        onClicked: Controller.chooseSaveConfig()
+                    }
+                }
             }
 
             ProgressBar {
@@ -456,6 +484,7 @@ Item {
 
                         WheelHandler {
                             target: null
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                             onWheel: function(ev) {
                                 var dy = ev.pixelDelta.y !== 0 ? ev.pixelDelta.y : ev.angleDelta.y * 0.5
                                 page.scrollNested(failedList, dy, "failed")
