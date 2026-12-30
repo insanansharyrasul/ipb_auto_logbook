@@ -11,7 +11,7 @@ import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime, time as clock_time
 from pathlib import Path
 from typing import Callable, Iterable, Literal, Optional
 
@@ -144,26 +144,52 @@ def _split_wrapped(record: list[str], delimiter: str) -> list[str]:
     return record
 
 
-def read_csv_rows(path: str) -> CsvLoadResult:
-    """Read and normalize logbook rows from CSV, handling common Excel/human errors."""
-    abs_path = Path(resolve_to_absolute_path(path))
-    encoding = "utf-8-sig"
-    try:
-        content = abs_path.read_text(encoding=encoding)
-    except UnicodeDecodeError:
-        encoding = "cp1252"
-        content = abs_path.read_text(encoding=encoding)
+def _xlsx_rows(path: Path) -> list[list[str]]:
+    from openpyxl import load_workbook
 
-    delimiter = _detect_delimiter(content)
-    records = [
-        _split_wrapped(record, delimiter)
-        for record in csv.reader(io.StringIO(content, newline=""), delimiter=delimiter)
-        if any(value.strip() for value in record)
-    ]
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    records = []
+    try:
+        for cells in workbook.worksheets[0].values:
+            record = []
+            for i, value in enumerate(cells):
+                column = records[0][i].lower() if records and i < len(records[0]) else ""
+                if column in ("mulai", "selesai") and isinstance(value, (datetime, clock_time)):
+                    value = value.strftime("%H:%M")
+                elif column == "tanggal" and isinstance(value, date):
+                    value = value.strftime("%d/%m/%Y")
+                record.append("" if value is None else str(value).strip())
+            if any(record):
+                records.append(record)
+    finally:
+        workbook.close()
+    return records
+
+
+def read_csv_rows(path: str) -> CsvLoadResult:
+    """Normalize CSV or first-sheet XLSX data using the same column rules."""
+    abs_path = Path(resolve_to_absolute_path(path))
+    if abs_path.suffix.lower() == ".xlsx":
+        records = _xlsx_rows(abs_path)
+        delimiter, encoding = ",", "xlsx"
+    else:
+        encoding = "utf-8-sig"
+        try:
+            content = abs_path.read_text(encoding=encoding)
+        except UnicodeDecodeError:
+            encoding = "cp1252"
+            content = abs_path.read_text(encoding=encoding)
+
+        delimiter = _detect_delimiter(content)
+        records = [
+            _split_wrapped(record, delimiter)
+            for record in csv.reader(io.StringIO(content, newline=""), delimiter=delimiter)
+            if any(value.strip() for value in record)
+        ]
     if not records:
         return CsvLoadResult(
             rows=[],
-            warnings=["File CSV kosong atau tidak memiliki header."],
+            warnings=["File kosong atau tidak memiliki header."],
             delimiter=delimiter,
             encoding=encoding,
         )
@@ -176,7 +202,7 @@ def read_csv_rows(path: str) -> CsvLoadResult:
     ]
     if missing:
         warnings.append(
-            f"Kolom wajib tidak ditemukan di header CSV: {', '.join(missing)}."
+            f"Kolom wajib tidak ditemukan di header: {', '.join(missing)}."
         )
 
     rows: list[dict[str, str]] = []
@@ -204,7 +230,7 @@ def read_csv_rows(path: str) -> CsvLoadResult:
         rows.append(row)
 
     if not rows:
-        warnings.append("File CSV tidak berisi baris data logbook.")
+        warnings.append("File tidak berisi baris data logbook.")
 
     return CsvLoadResult(
         rows=rows,
@@ -242,11 +268,16 @@ def resolve_to_absolute_path(file_path: str) -> str:
     return str((_base_dir() / file_path).resolve())
 
 
-def resolve_attachment_path(file_path: str) -> Optional[Path]:
+def resolve_attachment_path(file_path: str, proof_folder: str = "") -> Optional[Path]:
     """Resolve an attachment path, falling back to files/ for bare relative names."""
     cleaned = file_path.strip()
     if not cleaned:
         return None
+    if proof_folder:
+        folder = Path(proof_folder).resolve()
+        name = cleaned.replace("\\", "/").removeprefix("files/")
+        candidate = (folder / name).resolve()
+        return candidate if candidate.parent == folder and candidate.is_file() else None
     candidate = Path(cleaned)
     if candidate.is_absolute():
         return candidate if candidate.is_file() else None
@@ -422,6 +453,7 @@ class LogbookConfig:
     skip_existing: bool = True
     request_delay_min_ms: int = 300
     request_delay_max_ms: int = 800
+    proof_folder: str = ""
 
     def save_to_file(self, path: str) -> None:
         """Save config to a JSON file (excluding password)."""
@@ -442,7 +474,7 @@ class LogbookConfig:
         config_dir = Path(path).resolve().parent
         kwargs: dict[str, object] = {}
 
-        for text_key in ("username", "row_number", "semester", "activity_name", "mode"):
+        for text_key in ("username", "row_number", "semester", "activity_name", "mode", "proof_folder"):
             if text_key in data:
                 kwargs[text_key] = _clean_config_text(data[text_key])
 
@@ -642,8 +674,7 @@ class LogbookAutomator:
                 self._log_cb(f"  Baris {', '.join(rows)}: {error}")
             if any(error.startswith(_FILE_MISSING) for error in problems):
                 self._log_cb(
-                    f"  Taruh file bukti di {resolve_to_absolute_path('.')} (tombol Buka folder data), "
-                    "atau di folder yang sama dengan CSV. Nama dan subfoldernya harus sama dengan kolom file."
+                    "  Periksa folder bukti dan pastikan nama file beserta ekstensinya sesuai kolom file."
                 )
         return valid
 
@@ -664,7 +695,7 @@ class LogbookAutomator:
             try:
                 result = read_csv_rows(self.config.csv_path)
             except Exception as e:
-                msg = f"Gagal membaca CSV: {e}"
+                msg = f"Gagal membaca logbook: {e}"
                 self._log_cb(f"❌ {msg}")
                 self.last_summary.aborted = True
                 self.last_summary.abort_reason = msg
@@ -688,7 +719,7 @@ class LogbookAutomator:
         indexed_rows = self._drop_invalid_rows(indexed_rows)
         total = len(indexed_rows)
         if total == 0:
-            msg = "Tidak ada baris yang bisa dikirim. Perbaiki CSV, lalu jalankan lagi."
+            msg = "Tidak ada baris yang bisa dikirim. Perbaiki logbook, lalu jalankan lagi."
             self._log_cb(f"❌ {msg}")
             self.last_summary.aborted = True
             self.last_summary.abort_reason = msg
@@ -1301,8 +1332,8 @@ class LogbookAutomator:
 
     def _validate_attachment(self, file_field: str) -> tuple[Optional[Path], str]:
         """Resolve and validate attachment existence, extension, and size."""
-        resolved_file = resolve_attachment_path(file_field)
-        if resolved_file is None and file_field.strip() and self.config.csv_path:
+        resolved_file = resolve_attachment_path(file_field, self.config.proof_folder)
+        if resolved_file is None and not self.config.proof_folder and file_field.strip() and self.config.csv_path:
             beside_csv = Path(resolve_to_absolute_path(self.config.csv_path)).parent / file_field.strip()
             resolved_file = resolve_attachment_path(str(beside_csv))
         if resolved_file is None:
@@ -1889,6 +1920,21 @@ if __name__ == "__main__":
         assert beside._validate_attachment("files/only-beside-csv.png") == (proof.resolve(), "")
         assert beside._validate_attachment("files/none.png")[1] == f"{_FILE_MISSING}: files/none.png"
         assert beside._validate_attachment(" ")[0] is None
+        beside.config.proof_folder = str(proof.parent)
+        assert beside._validate_attachment(proof.name) == (proof, "")
+        assert beside._validate_attachment("files/" + proof.name) == (proof, "")
+        assert beside._validate_attachment("contoh-bukti-1.png")[0] is None
+
+        from openpyxl import Workbook
+        book = Workbook()
+        book.active.append(CSV_COLUMNS)
+        book.active.append([date(2026, 9, 2), clock_time(8), clock_time(16), "Rapat",
+                            proof.name, "offline", "Bogor", "kegiatan"])
+        xlsx = Path(csv_dir) / "log.xlsx"
+        book.save(xlsx)
+        result = read_csv_rows(str(xlsx))
+        assert not result.warnings and len(result.rows) == 1
+        assert list(result.rows[0].values())[:3] == ["02/09/2026", "08:00", "16:00"]
 
     assert resolve_attachment_path("") is None
     assert resolve_attachment_path("definitely_missing_12345.jpg") is None

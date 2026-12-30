@@ -21,7 +21,7 @@ Item {
             spacing: Theme.spaceSm
 
             AppButton {
-                text: "Buka CSV"
+                text: "Buka CSV/XLSX"
                 onClicked: Controller.chooseCsvFile()
             }
             AppButton {

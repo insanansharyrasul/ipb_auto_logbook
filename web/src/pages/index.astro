@@ -15,7 +15,7 @@ const order = ['docs', 'docs/csv-dengan-ai', 'docs/aplikasi', 'docs/ekstensi', '
 const guides = (await getCollection('docs', (d) => order.includes(d.id))).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 
 const title = 'IPB Auto Logbook';
-const description = 'Isi logbook Student Portal IPB sekaligus dari satu file CSV. Gratis, open source, untuk Windows, macOS, Linux, dan Chrome.';
+const description = 'Isi logbook Student Portal IPB sekaligus dari satu file CSV atau XLSX. Gratis, open source, untuk Windows, macOS, Linux, dan Chrome.';
 
 // Made-up rows for the picture of the portal's Log Aktivitas page.
 const entries = [
@@ -58,8 +58,8 @@ const faqs = [
       </header>
       <main id="isi" class="intro">
         <div class="words">
-          <h1>Isi logbook IPB sekaligus dari satu CSV</h1>
-          <p>Siapkan CSV dan dokumentasi kegiatanmu, pilih aktivitas dari Student Portal, lalu biarkan aplikasi mengisi semuanya secara otomatis.</p>
+          <h1>Isi logbook IPB sekaligus dari CSV atau Excel</h1>
+          <p>Siapkan CSV atau XLSX dan folder bukti, pilih aktivitas dari Student Portal, lalu biarkan aplikasi mengisi semuanya secara otomatis.</p>
           <div class="actions">
             <a class="button" id="main-download" href={downloads[0].url} data-downloads={JSON.stringify(downloads)}>Unduh untuk {downloads[0].name}</a>
             <a class="button line" href="#ekstensi">Pakai di Chrome</a>
@@ -99,7 +99,7 @@ const faqs = [
     </div>
 
     <section id="cara" class="band">
-      <h2>Siapkan CSV dan dokumentasi, sisanya terisi otomatis</h2>
+      <h2>Siapkan CSV atau XLSX dan folder bukti, sisanya terisi otomatis</h2>
       <p class="lead">Seperti ini isi CSV yang perlu kamu buat. Satu baris untuk satu kegiatan, dan foto atau berkas dokumentasinya ditulis di kolom file. Biar cepat, minta AI membuatnya dari catatanmu.</p>
       <div class="sheet" tabindex="0" role="region" aria-label="Contoh isi CSV">
         <table>

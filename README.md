@@ -13,7 +13,7 @@
 
 **Automated logbook filling tool for IPB University Student Portal.** Powered by *Playwright* for browser automation, equipped with an interactive desktop interface (*PyQt6*), and a Chrome Extension (*Manifest V3*).
 
-**Hassle-free daily logbook filling.** This project is designed for IPB students who want to batch fill activity logbooks (such as MBKM, internships, capstone, etc.) using a CSV file. You can run it as an interactive desktop GUI application, a fast terminal-based CLI script, or a *Chrome Extension* that runs directly in your active browser window without needing Python.
+**Hassle-free daily logbook filling.** This project is designed for IPB students who want to batch fill activity logbooks (such as MBKM, internships, capstone, etc.) using a CSV or XLSX file. You can run it as an interactive desktop GUI application, a fast terminal-based CLI script, or a *Chrome Extension* that runs directly in your active browser window without needing Python.
 
 **Save your time.** Instead of copying daily entries one by one, simply prepare your data file, run the program, and let the system complete the forms and upload proof attachments in minutes.
 
@@ -76,7 +76,7 @@ For the desktop app:
 
 1. On Windows, run the setup file. For an archive, extract it into its own folder.
 2. Open **IPB Auto Logbook**. The app is not signed, so Windows may show a warning first: choose **More info**, then **Run anyway**.
-3. In the **Isi Logbook** tab, log in, pick your activity and CSV, then press **Start**. **Buka folder data** opens the folder with a sample `data.csv` and `files/`. The setup file puts them in `Documents\IPB Auto Logbook`, and updating or uninstalling leaves that folder alone.
+3. In the **Isi Logbook** tab, log in, pick your activity, logbook and proof folder, then press **Start**. **Buka folder data** opens the folder with a sample `data.csv` and `files/`. The setup file puts them in `Documents\IPB Auto Logbook`, and updating or uninstalling leaves that folder alone.
 
 For the Chrome Extension, extract it and follow [Option 2](#option-2-chrome-extension-recommended), selecting the extracted folder.
 
@@ -168,8 +168,8 @@ The desktop app will open with 3 main tabs:
 
 | Tab                    | Usage                                                                                          |
 | :--------------------- | :--------------------------------------------------------------------------------------------- |
-| **Isi Logbook**  | Log in, pick your activity and mentors from the portal's list, select the CSV file, then start or stop the run and follow its log. |
-| **Logbook Data** | Open, edit and save a CSV as a table: add, copy, move, sort and delete rows. |
+| **Isi Logbook**  | Log in, pick your activity and mentors from the portal's list, select the CSV or XLSX file and proof folder, then start or stop the run and follow its log. |
+| **Logbook Data** | Open CSV or XLSX, edit the table and save as CSV: add, copy, move, sort and delete rows. |
 | **Tutorial & About** | How to use the app, common problems, project maintainers, and license.                     |
 
 ---
@@ -184,7 +184,7 @@ If you don't want to install Python or Playwright on your computer, you can run 
 4. Select the [`src/chrome-extension/`](./src/chrome-extension/) folder inside this repository.
 5. Open the IPB Student Portal in Chrome and navigate to the **Aktivitas Kampus Merdeka** page: `https://studentportal.ipb.ac.id/Kegiatan/AktivitasKampusMerdeka`.
 6. Click the floating document icon (📄) in the **top-right corner** of the page to open the control panel. (Refresh/reload the tab if the icon does not appear).
-7. Set the Dosen, Row Number, and Semester parameters, upload your logbook CSV file, and choose your proof files.
+7. Set the Dosen, Row Number, and Semester parameters, upload your CSV or XLSX file, and click **Pilih folder bukti**.
 8. Press **Mulai Pengisian**. The extension will automatically open the modal form, fill in fields, upload attachments, submit each entry, and loop through the queue in real-time. It moves to the next entry only after the new row appears in the portal's log list. If a save can't be confirmed, it stops; check the portal, then press **Mulai Pengisian** again to continue.
 9. *(Optional)* To remove incorrect or duplicate entries already submitted on the portal, open the **Hapus Log** tab on the logbook list page. You can filter entries, select specific rows or detected duplicates, or delete all deletable rows in batch.
 
@@ -233,7 +233,11 @@ The desktop app reads these values from the portal after you log in. For the CLI
 
 ## CSV Format
 
-The logbook CSV file must contain **8 columns** with lowercase headers, plus an optional `dosen` column.
+Desktop and Chrome accept CSV and XLSX with the same headers. For XLSX, put entries on the first worksheet. Desktop saves edits as CSV.
+
+Choose a dedicated proof folder with **Pilih folder bukti**. Put files directly in it and enter just their names, including extensions. Older entries like `files/rapat.jpg` still work. Chrome replaces previously selected proofs with all PNG, JPG, JPEG and PDF files in the folder, stored locally in the browser.
+
+The logbook file must contain **8 columns** with lowercase headers, plus an optional `dosen` column.
 
 > [!NOTE]
 > Double quotes around fields are optional. Standard spreadsheet software (like Microsoft Excel or Google Sheets) will automatically wrap values in double quotes only if they contain commas or newlines. Both quoted and unquoted formats are fully supported.
@@ -244,7 +248,7 @@ The logbook CSV file must contain **8 columns** with lowercase headers, plus an 
 | `mulai`      | Start time (format HH:MM)                                       | `15:00`                                   |
 | `selesai`    | End time (format HH:MM)                                         | `16:00`                                   |
 | `keterangan` | Description/topic of the daily activity                         | `"Diskusi project dan pembagian jobdesk"` |
-| `file`       | Relative path to proof attachment inside [`files/`](./files/)  | `files/bukti_04_02_2026.png`              |
+| `file`       | Filename in the selected proof folder  | `bukti_04_02_2026.png`              |
 | `tipe`       | Type of activity (`offline` / `online` / `hybrid`)        | `offline`                                 |
 | `lokasi`     | Specific location where the activity took place                 | `SC IPB`                                  |
 | `berita`     | Category of activity (`kegiatan` / `ujian` / `bimbingan`) | `kegiatan`                                |

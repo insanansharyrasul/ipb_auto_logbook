@@ -182,7 +182,7 @@ Item {
                         text: "Save Config"
                         ToolTip.visible: hovered
                         ToolTip.delay: 400
-                        ToolTip.text: "Simpan aktivitas, dosen, CSV dan mode ke file. Password tidak ikut disimpan."
+                        ToolTip.text: "Simpan aktivitas, dosen, logbook, folder bukti dan mode ke file. Password tidak ikut disimpan."
                         onClicked: Controller.chooseSaveConfig()
                     }
                 }
