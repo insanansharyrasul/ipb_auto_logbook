@@ -9,7 +9,7 @@ Aplikasi dan ekstensi berjalan di komputermu. Logbook dan file bukti dikirim lan
 
 - **Password** dipakai untuk login ke portal dan tidak disimpan ke file.
 - **Pengaturan**, seperti username, aktivitas, dan dosen, disimpan di komputermu agar tidak perlu diisi ulang.
-- **CSV dan file bukti** tetap di folder yang kamu pilih.
+- **CSV, XLSX, dan file bukti** tetap di folder yang kamu pilih.
 - Aplikasi menghubungi GitHub untuk memeriksa versi baru.
 
 ## Ekstensi Chrome

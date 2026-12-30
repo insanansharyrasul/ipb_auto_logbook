@@ -289,7 +289,7 @@ ColumnLayout {
     }
 
     Card {
-        title: "3. Pilih CSV"
+        title: "3. Pilih logbook (CSV/XLSX) dan folder bukti"
         Layout.fillWidth: true
 
         RowLayout {
@@ -313,6 +313,21 @@ ColumnLayout {
             }
         }
         FieldError { field: csvPathField }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spaceLg
+            AppTextField {
+                Layout.fillWidth: true
+                placeholderText: "Folder bukti (default: files/)"
+                text: Controller.proofFolder
+                onTextEdited: Controller.proofFolder = text
+            }
+            AppButton {
+                text: "Pilih folder bukti"
+                onClicked: Controller.chooseProofFolder()
+            }
+        }
 
         AppButton {
             compact: true

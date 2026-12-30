@@ -10,8 +10,10 @@ import shutil
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, time as clock_time
 from pathlib import Path
 
+from openpyxl import Workbook
 from playwright.sync_api import sync_playwright
 
 EXTENSION = Path(__file__).parent.parent / "src" / "chrome-extension"
@@ -66,7 +68,7 @@ class Portal:
           <div id=modal></div><template id=t>{form}</template>"""
 
 
-def run_case(portal, start_url=AKTIVITAS, restarts=0, proof="bukti.png", semester=GENAP):
+def run_case(portal, start_url=AKTIVITAS, restarts=0, proof="bukti.png", semester=GENAP, xlsx=False):
     """Drive the panel like a user; return the final status text."""
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         extension = Path(tmp) / "extension"
@@ -86,7 +88,22 @@ def run_case(portal, start_url=AKTIVITAS, restarts=0, proof="bukti.png", semeste
         page.locator("#semester-input").fill(semester)
         page.locator("#proof-files").set_input_files({"name": proof, "mimeType": "image/png", "buffer": b"x"})
         page.locator("#file-count", has_text="1 berkas").wait_for(state="attached")
-        page.locator("#csv-file").set_input_files({"name": "d.csv", "mimeType": "text/csv", "buffer": CSV.encode()})
+        if xlsx:
+            folder = Path(tmp) / "proofs"
+            folder.mkdir()
+            (folder / "rapat.jpg").write_bytes(b"proof")
+            (folder / "ignore.txt").touch()
+            page.locator("#proof-folder").set_input_files(folder)
+            page.locator("#file-count", has_text="1 berkas bukti dari proofs").wait_for(state="attached")
+            book = Workbook()
+            book.active.append(CSV.splitlines()[0].split(","))
+            book.active.append([date(2026, 9, 2), clock_time(8), clock_time(16), "Task 1",
+                                "rapat.jpg", "offline", "Bogor", "kegiatan"])
+            book.save(Path(tmp) / "log.xlsx")
+            page.locator("#csv-file").set_input_files(Path(tmp) / "log.xlsx")
+            page.locator(".queue-item-date", has_text="02/09/2026").wait_for(state="attached")
+        else:
+            page.locator("#csv-file").set_input_files({"name": "d.csv", "mimeType": "text/csv", "buffer": CSV.encode()})
         for _ in range(restarts + 1):
             page.locator("#start-btn:enabled", has_text="Mulai").wait_for()
             # A restart keeps showing the previous result until the click is handled.
@@ -112,6 +129,7 @@ def check(name, portal, done, logs, posts, **kwargs):
 
 ALL = ["Task 1", "Task 2", "Task 3"]
 CASES = [
+    ("xlsx and proof folder", Portal(), True, ["Task 1"], 1, {"xlsx": True}),
     ("page reload saves", Portal(), True, ALL, 3, {}),
     ("ajax saves", Portal(ajax=True), True, ALL, 3, {}),
     ("slow save is not skipped", Portal(["ok", "slow"]), True, ALL, 3, {}),

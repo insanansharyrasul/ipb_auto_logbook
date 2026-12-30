@@ -13,7 +13,7 @@ Cek portal dulu. Entrinya mungkin sudah masuk, dan mengirim ulang bisa membuat d
 
 ## File tidak ditemukan
 
-Nama di kolom `file` harus sama persis dengan nama filenya, termasuk akhirannya. `files/rapat.jpg` dan `files/rapat.jpeg` adalah dua file yang berbeda.
+Nama di kolom `file` harus sama persis dengan nama filenya, termasuk akhirannya. `rapat.jpg` dan `rapat.jpeg` adalah dua file yang berbeda.
 
 ## File ditolak
 

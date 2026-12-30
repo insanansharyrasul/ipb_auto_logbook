@@ -1,7 +1,9 @@
 ---
-title: Format CSV
+title: Format CSV dan XLSX
 description: Kolom yang wajib ada, contoh isian, dan cara menghindari masalah di Excel.
 ---
+
+Untuk XLSX, gunakan lembar pertama. Pilih folder bukti di aplikasi dan tulis nama file beserta ekstensinya tanpa awalan folder.
 
 Baris pertama berisi nama kolom dengan huruf kecil. Setiap baris setelahnya adalah satu entri logbook.
 
@@ -11,7 +13,7 @@ Baris pertama berisi nama kolom dengan huruf kecil. Setiap baris setelahnya adal
 | `mulai` | Jam mulai | `08:00` |
 | `selesai` | Jam selesai | `16:00` |
 | `keterangan` | Apa yang kamu kerjakan | `Diskusi pembagian tugas` |
-| `file` | Bukti untuk baris ini | `files/rapat.jpg` |
+| `file` | Bukti untuk baris ini | `rapat.jpg` |
 | `tipe` | `offline`, `online`, atau `hybrid` | `offline` |
 | `lokasi` | Tempat kegiatan | `Kantor Bogor` |
 | `berita` | `kegiatan`, `ujian`, atau `bimbingan` | `kegiatan` |
@@ -21,8 +23,8 @@ Baris pertama berisi nama kolom dengan huruf kecil. Setiap baris setelahnya adal
 
 ```csv
 tanggal,mulai,selesai,keterangan,file,tipe,lokasi,berita
-02/09/2026,08:00,16:00,"Perkenalan tim, lalu pembagian tugas",files/rapat.jpg,offline,Kantor Bogor,kegiatan
-03/09/2026,19:00,20:00,Bimbingan mingguan dengan dosen,files/bimbingan.png,online,Zoom,bimbingan
+02/09/2026,08:00,16:00,"Perkenalan tim, lalu pembagian tugas",rapat.jpg,offline,Kantor Bogor,kegiatan
+03/09/2026,19:00,20:00,Bimbingan mingguan dengan dosen,bimbingan.png,online,Zoom,bimbingan
 ```
 
 Pakai tanda kutip kalau isinya mengandung koma. Excel dan Google Sheets melakukannya otomatis.

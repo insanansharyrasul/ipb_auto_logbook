@@ -691,7 +691,7 @@ def _config_errors(config: LogbookConfig, *, require_csv: bool) -> dict[str, str
     if not config.semester:
         errors["semester"] = "Pilih aktivitas dulu."
     if require_csv and not config.csv_path:
-        errors["csvPath"] = "Pilih file CSV untuk memulai otomasi."
+        errors["csvPath"] = "Pilih file CSV atau XLSX untuk memulai otomasi."
     return errors
 
 
@@ -730,6 +730,7 @@ class AppController(QObject):
     rowNumber = _config_prop(str, "row_number", configChanged)
     semester = _config_prop(str, "semester", configChanged)
     activityName = _config_prop(str, "activity_name", configChanged)
+    proofFolder = _config_prop(str, "proof_folder", configChanged)
     csvPath = _config_prop(str, "csv_path", configChanged)
     headless = _config_prop(bool, "headless", configChanged)
     saveDelay = _config_prop(int, "save_delay", configChanged)
@@ -1023,16 +1024,25 @@ class AppController(QObject):
             dialog.setDefaultSuffix(save_suffix)
         if dialog.exec() != QFileDialog.DialogCode.Accepted:
             return ""
-        return next(iter(dialog.selectedFiles()), "")
+        path = next(iter(dialog.selectedFiles()), "")
+        if save_suffix == "csv" and Path(path).suffix.lower() == ".xlsx":
+            QMessageBox.warning(None, title, "Gunakan ekstensi .csv untuk menyimpan hasil.")
+            return ""
+        return path
+
+    @pyqtSlot()
+    def chooseProofFolder(self) -> None:
+        if folder := QFileDialog.getExistingDirectory(None, "Pilih folder bukti", self.proofFolder):
+            self.proofFolder = folder
 
     @pyqtSlot()
     def chooseCsvFile(self) -> None:
         """Pick the CSV for the table and the next run."""
         if self._has_unsaved_changes and not self._confirm(
-            "Perubahan di Logbook Data belum disimpan dan akan hilang.\nTetap buka CSV lain?"
+            "Perubahan di Logbook Data belum disimpan dan akan hilang.\nTetap buka logbook lain?"
         ):
             return
-        if path := self._choose_file("Select CSV file", _CSV_FILTERS):
+        if path := self._choose_file("Pilih logbook", ["Logbook (*.csv *.xlsx)"]):
             self.csvPath = path
             self.loadCsv()
 
@@ -1108,7 +1118,7 @@ class AppController(QObject):
     def loadCsv(self) -> None:
         path = self._config.csv_path.strip()
         if not path:
-            msg = "Belum ada file CSV yang dipilih."
+            msg = "Belum ada file logbook yang dipilih."
             self._set_data_message(msg, "warning")
             self._log(f"⚠ {msg}")
             return
@@ -1136,7 +1146,7 @@ class AppController(QObject):
                 self._set_data_message(msg, "success")
                 self._log(msg)
         except Exception as exc:
-            msg = f"Gagal memuat CSV: {exc}"
+            msg = f"Gagal memuat logbook: {exc}"
             self._set_data_message(msg, "error")
             self._log(f"❌ {msg}")
 
@@ -1156,7 +1166,7 @@ class AppController(QObject):
                     self._loaded_csv_path = self._last_run_csv_path
                     self._set_unsaved_changes(False)
                 except Exception as exc:
-                    self._log(f"❌ Gagal memuat CSV untuk diedit: {exc}")
+                    self._log(f"❌ Gagal memuat logbook untuk diedit: {exc}")
                     return False
         self._apply_failed_statuses_to_rows()
         return True

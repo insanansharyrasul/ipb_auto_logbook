@@ -39,6 +39,7 @@
       ],
       "js": [
         "papaparse.min.js",
+        "read-excel-file.min.js",
         "delete-manager.js",
         "content.js"
       ],

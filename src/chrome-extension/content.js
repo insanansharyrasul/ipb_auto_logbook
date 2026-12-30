@@ -29,12 +29,34 @@ const saveFileToDB = (name, file) => idb('readwrite', store => store.put(file, n
 const getFileFromDB = (name) => idb('readonly', store => store.get(name));
 const clearDB = () => idb('readwrite', store => store.clear());
 
-// CSV Parsing is handled globally by PapaParse library
+async function readLogbook(file) {
+  if (!/\.xlsx$/i.test(file.name)) {
+    return Papa.parse(await file.text(), {
+      header: true, skipEmptyLines: 'greedy',
+      transformHeader: h => h.trim().toLowerCase()
+    }).data;
+  }
+  const [header, ...rows] = await readXlsxFile(file);
+  if (!header) return [];
+  const keys = header.map(cell => String(cell ?? '').trim().toLowerCase());
+  return rows.map(row => Object.fromEntries(keys.map((key, i) => {
+    let value = row[i];
+    const time = key === 'mulai' || key === 'selesai';
+    if (time && typeof value === 'number' && value >= 0 && value < 1) {
+      value = new Date(Math.round(value * 86400000));
+    }
+    if (value instanceof Date) {
+      const iso = value.toISOString();
+      value = time ? iso.slice(11, 16) : iso.slice(0, 10).split('-').reverse().join('/');
+    }
+    return [key, String(value ?? '').trim()];
+  })));
+}
 
 // Trigger CSV Template Download
 function downloadCSVTemplate() {
   const headers = '"tanggal","mulai","selesai","keterangan","file","tipe","lokasi","berita","dosen"\n';
-  const sampleRow = '"04/02/2026","15:00","16:00","Diskusi project dan pembagian jobdesk","files/bukti_04_02_2026.png","offline","SC IPB","kegiatan",""\n';
+  const sampleRow = '"04/02/2026","15:00","16:00","Diskusi project dan pembagian jobdesk","bukti_04_02_2026.png","offline","SC IPB","kegiatan",""\n';
 
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([headers + sampleRow], { type: 'text/csv;charset=utf-8;' }));
@@ -736,7 +758,7 @@ function injectUI() {
       <div class="tab-pane" id="tab-fill">
       <div class="status-banner" id="status-banner">
         <div class="pulse-dot"></div>
-        <div class="status-banner-text" id="status-text">Siap melakukan otomasi. Unggah berkas CSV & berkas bukti untuk memulai.</div>
+        <div class="status-banner-text" id="status-text">Siap melakukan otomasi. Unggah CSV/XLSX dan bukti untuk memulai.</div>
       </div>
 
 
@@ -766,10 +788,15 @@ function injectUI() {
         </div>
 
         <div class="file-input-wrapper">
-          <div class="file-btn" id="csv-btn">📁 Unggah Logbook (CSV)</div>
-          <input type="file" id="csv-file" accept=".csv" style="display:none" />
+          <div class="file-btn" id="csv-btn">📁 Unggah Logbook (CSV/XLSX)</div>
+          <input type="file" id="csv-file" accept=".csv,.xlsx" style="display:none" />
         </div>
 
+        <div class="file-input-wrapper">
+          <button type="button" class="file-btn" id="folder-btn">📁 Pilih folder bukti</button>
+          <input type="file" id="proof-folder" webkitdirectory style="display:none" />
+          <small>Semua JPG, PNG dan PDF langsung di folder ini akan mengganti bukti lama di browser. Isi kolom file dengan nama saja, misalnya rapat.jpg.</small>
+        </div>
         <div class="file-input-wrapper">
           <div class="file-btn" id="proof-btn">🖼 Pilih Berkas Bukti</div>
           <input type="file" id="proof-files" multiple accept="image/*,application/pdf" style="display:none" />
@@ -890,42 +917,51 @@ function injectUI() {
     chrome.storage.local.set({ semester: e.target.value });
   });
 
-  // CSV file picker change event
-  csvFileInput.addEventListener('change', (e) => {
-    const file = e.target.files[0];
+  csvFileInput.addEventListener('change', async () => {
+    const file = csvFileInput.files[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = function (evt) {
-      try {
-        const results = Papa.parse(evt.target.result, {
-          header: true,
-          skipEmptyLines: 'greedy',
-          transformHeader: h => h.trim().toLowerCase()
-        });
-        const parsed = results.data;
-        if (parsed.length === 0) {
-          alert('Berkas CSV kosong atau tidak valid.');
-          return;
-        }
-        chrome.storage.local.set({
-          queue: parsed,
-          currentIndex: 0,
-          saving: null,
-          csvFileName: file.name
-        }, () => {
-          csvBtn.textContent = `📄 CSV: ${file.name}`;
-          csvBtn.style.borderColor = '#3b82f6';
-          csvBtn.style.color = '#3b82f6';
-          renderQueue(parsed, 0);
-          checkReadyState();
-        });
-      } catch (err) {
-        alert('Gagal mengurai CSV: ' + err.message);
+    csvFileInput.value = '';
+    try {
+      const parsed = await readLogbook(file);
+      if (!parsed.length || !['tanggal', 'mulai', 'selesai', 'keterangan', 'file'].every(k => Object.hasOwn(parsed[0], k))) {
+        throw new Error('Data kosong atau header tidak lengkap.');
       }
-    };
-    reader.readAsText(file);
+      await chrome.storage.local.set({queue: parsed, currentIndex: 0, saving: null, csvFileName: file.name});
+      csvBtn.textContent = `📄 ${file.name}`;
+      csvBtn.style.borderColor = '#3b82f6';
+      csvBtn.style.color = '#3b82f6';
+      renderQueue(parsed, 0);
+      checkReadyState();
+    } catch (err) {
+      alert('Gagal membaca logbook: ' + err.message);
+    }
   });
+
+  const folderInput = shadowRoot.getElementById('proof-folder');
+  shadowRoot.getElementById('folder-btn').onclick = () => folderInput.click();
+  folderInput.onchange = async () => {
+    const files = Array.from(folderInput.files).filter(file =>
+      file.webkitRelativePath.split('/').length === 2 && /\.(pdf|png|jpe?g)$/i.test(file.name)
+    );
+    folderInput.value = '';
+    if (!files.length) return alert('Pilih folder yang langsung berisi bukti PDF, PNG, atau JPG.');
+    try {
+      const db = await openDB();
+      // Replace proofs atomically so a missing name cannot reuse an old file.
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.clear();
+      for (const file of files) store.put(file, file.name);
+      tx.oncomplete = () => {
+        shadowRoot.getElementById('file-count').textContent =
+          `${files.length} berkas bukti dari ${files[0].webkitRelativePath.split('/')[0]}`;
+        proofBtn.textContent = '🖼 Tambah berkas bukti';
+      };
+      tx.onabort = () => alert('Gagal menyimpan folder bukti.');
+    } catch (err) {
+      alert('Gagal membaca folder: ' + err.message);
+    }
+  };
 
   // Proof files picker change event
   proofFilesInput.addEventListener('change', async (e) => {
@@ -983,7 +1019,7 @@ function injectUI() {
           dosenInput.value = '';
           rowInput.value = '';
           semesterInput.value = '';
-          csvBtn.textContent = '📁 Unggah Logbook (CSV)';
+          csvBtn.textContent = '📁 Unggah Logbook (CSV/XLSX)';
           csvBtn.style.borderColor = '';
           csvBtn.style.color = '';
           proofBtn.textContent = '🖼 Pilih Berkas Bukti';
@@ -995,7 +1031,7 @@ function injectUI() {
           startBtn.textContent = '▶ Mulai Pengisian';
           setAutomatingUI(false);
           if (window.IPBLogbookDelete) window.IPBLogbookDelete.reset();
-          updateStatusText('Siap melakukan otomasi. Unggah berkas CSV & berkas bukti untuk memulai.');
+          updateStatusText('Siap melakukan otomasi. Unggah CSV/XLSX dan bukti untuk memulai.');
         });
       });
     }
@@ -1009,7 +1045,7 @@ function injectUI() {
     if (res.rowNumber) rowInput.value = res.rowNumber;
     if (res.semester) semesterInput.value = res.semester;
     if (res.csvFileName) {
-      csvBtn.textContent = `📄 CSV: ${res.csvFileName}`;
+      csvBtn.textContent = `📄 ${res.csvFileName}`;
       csvBtn.style.borderColor = '#3b82f6';
       csvBtn.style.color = '#3b82f6';
     }
@@ -1116,11 +1152,13 @@ function renderQueue(queue, currentIndex) {
 
     item.innerHTML = `
       <span class="queue-item-info">
-        <span class="queue-item-date">${row.tanggal}</span>
-        <span>${row.keterangan || 'Tanpa Keterangan'}</span>
+        <span class="queue-item-date"></span>
+        <span></span>
       </span>
       <span class="status-badge ${statusClass}">${statusLabel}</span>
     `;
+    item.querySelector('.queue-item-date').textContent = row.tanggal;
+    item.querySelector('.queue-item-info span:last-child').textContent = row.keterangan || 'Tanpa Keterangan';
     container.appendChild(item);
   });
 }
@@ -1416,7 +1454,7 @@ async function runAutomationStep() {
         // 9. File Upload (Programmatic setting using DataTransfer from IndexedDB)
         const fileInput = document.querySelector('#File');
         if (fileInput && row.file) {
-          const filename = row.file.split('/').pop();
+          const filename = row.file.trim().split(/[\\/]/).pop();
           const fileObj = await getFileFromDB(filename);
           if (fileObj) {
             const dataTransfer = new DataTransfer();

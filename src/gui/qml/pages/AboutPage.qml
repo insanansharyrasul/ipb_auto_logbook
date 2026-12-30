@@ -44,10 +44,10 @@ Item {
 
                 Repeater {
                     model: [
-                        "Kamu butuh dua hal: satu CSV berisi kegiatanmu, dan file bukti untuk setiap kegiatan.",
+                        "Kamu butuh dua hal: satu CSV atau XLSX berisi kegiatanmu, dan file bukti untuk setiap kegiatan.",
                         "1. Buka <a href='data.csv'>data.csv</a>. Satu baris adalah satu entri logbook. Isinya masih contoh, jadi ganti dengan kegiatanmu lalu simpan.",
-                        "2. Buka <a href='files'>files/</a> dan taruh foto, tangkapan layar atau PDF buktimu di sana (PNG, JPG atau PDF, maksimal 10 MB). Folder files/ di sebelah CSV-mu juga bisa dipakai.",
-                        "3. Di kolom file, tulis nama bukti untuk baris itu. Contoh: foto rapat.jpg di folder files/ ditulis files/rapat.jpg."
+                        "2. Kumpulkan bukti langsung di satu folder (PNG, JPG atau PDF, maksimal 10 MB per file).",
+                        "3. Di kolom file, cukup tulis nama file beserta ekstensinya, misalnya rapat.jpg."
                     ]
                     TutorialText {}
                 }
@@ -63,7 +63,7 @@ Item {
                             "tanggal", "Hari/bulan/tahun, misalnya 02/09/2026",
                             "mulai, selesai", "Jam kegiatan, misalnya 08:00 dan 16:00",
                             "keterangan", "Apa yang kamu kerjakan",
-                            "file", "Bukti untuk baris ini, misalnya files/rapat.jpg",
+                            "file", "Bukti untuk baris ini, misalnya rapat.jpg",
                             "tipe", "offline, online atau hybrid",
                             "lokasi", "Tempat kegiatan, misalnya Kantor Bogor",
                             "berita", "kegiatan, ujian atau bimbingan"
@@ -112,7 +112,7 @@ Item {
                     model: [
                         "1. Di tab Isi Logbook, masukkan username dan password portal, lalu klik Masuk & ambil aktivitas.",
                         "2. Cari aktivitas dengan nama kegiatannya, klik, lalu centang Dosen Penggerak.",
-                        "3. Pilih CSV. Yang terpilih sejak awal adalah <a href='data.csv'>data.csv</a>. Untuk percobaan pertama, pakai CSV berisi satu atau dua baris saja.",
+                        "3. Pilih CSV atau XLSX (lembar pertama), lalu klik Pilih folder bukti. Yang terpilih sejak awal adalah <a href='data.csv'>data.csv</a>. Untuk percobaan pertama, pakai CSV berisi satu atau dua baris saja.",
                         "4. Klik Start, lalu cek hasilnya di portal sebelum mengirim sisanya."
                     ]
 
@@ -127,7 +127,7 @@ Item {
                 Repeater {
                     model: [
                         ["Aktivitas tidak muncul", "Pastikan aktivitas ada di portal: Kemahasiswaan → Aktivitas. Setelah itu, ambil ulang daftarnya."],
-                        ["Baris bermasalah", "Alasannya tertulis di Log. Perbaiki CSV, simpan, lalu klik Start lagi."],
+                        ["Baris bermasalah", "Alasannya tertulis di Log. Perbaiki logbook, simpan, lalu klik Start lagi."],
                         ["Gagal Simpan", "Cek portal dulu. Entri mungkin sudah masuk, dan mengirim ulang bisa membuat duplikat."],
                         ["Pengiriman lambat", "Buka Pengaturan lanjutan dan pilih mode Experimental."]
                     ]
