@@ -77,6 +77,8 @@ nav a:hover { text-decoration: underline; }
 #cara .button { font-family: inherit; font-size: 16px; cursor: pointer; }
 .steps { padding-left: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; margin-block: 48px 20px; }
 .steps p { color: var(--soft); margin-top: 6px; }
+.tutorial { max-width: 760px; margin: 32px auto 0; text-align: center; }
+.tutorial h3 { margin-bottom: 12px; }
 
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(40px, 6vw, 88px); }
 .split > div > h2 + p { margin-top: 16px; }

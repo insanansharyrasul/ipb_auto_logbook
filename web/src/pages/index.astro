@@ -4,6 +4,7 @@ import '@fontsource/poppins/latin-400.css';
 import '@fontsource/poppins/latin-600.css';
 import '../styles/landing.css';
 import { getCollection } from 'astro:content';
+import TutorialVideo from '../components/TutorialVideo.astro';
 import { contributors, creator } from '../data/contributors';
 import { csvColumns, csvPrompt, csvRows } from '../data/prompt';
 import { downloads, extension, repo } from '../data/release';
@@ -49,6 +50,7 @@ const faqs = [
         <a class="brand" href="#atas" id="atas">IPB Auto Logbook</a>
         <nav aria-label="Utama">
           <a href="#cara">Cara pakai</a>
+          <a href="#video-tutorial">Video tutorial</a>
           <a href="#unduh">Unduh</a>
           <a href={`${docs}/`}>Dokumentasi</a>
           <a href="#tentang">Tentang kami</a>
@@ -116,6 +118,10 @@ const faqs = [
         <li><h3>Kirim dan lihat hasilnya</h3><p>Klik sekali. Aplikasi mengisi formulir, mengunggah bukti, dan menyimpan setiap baris secara otomatis. Kamu tidak perlu mengetik ulang apa pun di portal.</p></li>
       </ol>
       <p><a class="more" href={`${docs}/aplikasi/`}>Baca panduan lengkapnya</a></p>
+      <div id="video-tutorial" class="tutorial">
+        <h3>Video tutorial ekstensi Chrome</h3>
+        <TutorialVideo />
+      </div>
     </section>
 
     <section id="unduh" class="band">
