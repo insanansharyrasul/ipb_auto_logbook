@@ -29,6 +29,49 @@ const saveFileToDB = (name, file) => idb('readwrite', store => store.put(file, n
 const getFileFromDB = (name) => idb('readonly', store => store.get(name));
 const clearDB = () => idb('readwrite', store => store.clear());
 
+function proofName(value) {
+  return String(value ?? '').trim().split(/[\\/]/).pop();
+}
+
+function parseDate(value) {
+  const match = String(value).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return null;
+  const [, day, month, year] = match.map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getDate() === day && date.getMonth() === month - 1 ? date : null;
+}
+
+function timeInMinutes(value) {
+  const match = String(value).trim().match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+}
+
+function summarizeQueue(queue) {
+  let first, last;
+  let minutes = 0;
+  let validDates = true;
+  for (const row of queue) {
+    const date = parseDate(row.tanggal);
+    if (date) {
+      if (!first || date < first) first = date;
+      if (!last || date > last) last = date;
+    } else {
+      validDates = false;
+    }
+    const duration = timeInMinutes(row.selesai) - timeInMinutes(row.mulai);
+    minutes += duration > 0 ? duration : NaN;
+  }
+
+  const dates = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
+  const range = validDates ? dates.formatRange(first, last) : 'Periksa tanggal';
+  let total = 'Periksa jam kegiatan';
+  if (Number.isFinite(minutes)) {
+    total = Math.floor(minutes / 60) + ' jam';
+    if (minutes % 60) total += ' ' + minutes % 60 + ' menit';
+  }
+  return [queue.length + ' kegiatan', total, range];
+}
+
 async function readLogbook(file) {
   if (!/\.xlsx$/i.test(file.name)) {
     return Papa.parse(await file.text(), {
@@ -606,6 +649,46 @@ function injectUI() {
       box-shadow: none !important;
     }
 
+    .logbook-summary {
+      padding: 12px;
+      margin-bottom: 10px;
+      border: 1px solid #dbe5f1;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #475569;
+    }
+
+    #summary-stats {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      color: #003882;
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+
+    #proof-progress:not([hidden]) {
+      display: block;
+      width: 100%;
+      height: 8px;
+      margin: 10px 0 4px;
+      accent-color: #047857;
+    }
+
+    #missing-proofs {
+      color: #92400e;
+      background: #fffbeb;
+      border-radius: 5px;
+      padding: 6px 8px;
+      margin-top: 8px;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+      max-height: 96px;
+      overflow-y: auto;
+    }
+
+    #missing-proofs:empty { display: none; }
+
     /* Queue Preview list */
     .queue-container {
       max-height: 120px;
@@ -805,6 +888,13 @@ function injectUI() {
       </div>
 
       <div class="form-group" id="queue-section" style="display:none">
+        <div class="logbook-summary" aria-live="polite">
+          <div id="summary-stats"><strong id="entry-count"></strong><strong id="total-time"></strong></div>
+          <div id="date-range"></div>
+          <progress id="proof-progress" aria-labelledby="proof-status"></progress>
+          <div id="proof-status"></div>
+          <div id="missing-proofs"></div>
+        </div>
         <div class="section-title" id="queue-title">Antrean Logbook (0 baris)</div>
         <div class="queue-container" id="queue-list"></div>
       </div>
@@ -905,6 +995,62 @@ function injectUI() {
   proofBtn.addEventListener('click', () => proofFilesInput.click());
   templateBtn.addEventListener('click', downloadCSVTemplate);
 
+  let previewQueue = [];
+  let proofNames = new Set();
+
+  function showSummary(queue) {
+    previewQueue = queue;
+    const [count, total, range] = summarizeQueue(queue);
+    shadowRoot.getElementById('entry-count').textContent = count;
+    shadowRoot.getElementById('total-time').textContent = total;
+    shadowRoot.getElementById('date-range').textContent = range;
+    showProofCoverage();
+  }
+
+  function showProofCoverage() {
+    if (!previewQueue.length) return;
+    const missing = shadowRoot.getElementById('missing-proofs');
+    missing.replaceChildren();
+    const progress = shadowRoot.getElementById('proof-progress');
+    const status = shadowRoot.getElementById('proof-status');
+    progress.hidden = !proofNames;
+    if (!proofNames) {
+      status.textContent = 'Bukti belum dapat diperiksa';
+      return;
+    }
+    previewQueue.forEach((row, index) => {
+      const name = proofName(row.file);
+      if (name && proofNames.has(name)) return;
+      const line = document.createElement('div');
+      line.textContent = 'Baris ' + (index + 1) + ' · ' + (name || 'Kolom file kosong');
+      missing.appendChild(line);
+    });
+    progress.max = previewQueue.length;
+    progress.value = previewQueue.length - missing.childElementCount;
+    status.textContent =
+      progress.value + ' dari ' + progress.max + ' kegiatan memiliki bukti';
+    if (missing.childElementCount) {
+      const heading = document.createElement('strong');
+      heading.textContent = 'Bukti belum ditemukan';
+      missing.prepend(heading);
+    }
+  }
+
+  async function refreshProofs(folder = '') {
+    try {
+      proofNames = new Set(await idb('readonly', store => store.getAllKeys()));
+    } catch (err) {
+      proofNames = null;
+      shadowRoot.getElementById('file-count').textContent = 'Gagal membaca berkas bukti.';
+      showProofCoverage();
+      return;
+    }
+    const source = folder ? ' dari ' + folder : ' tersimpan di memori peramban';
+    shadowRoot.getElementById('file-count').textContent = proofNames.size + ' berkas bukti' + source;
+    if (proofNames.size) proofBtn.textContent = '🖼 Tambah berkas bukti';
+    showProofCoverage();
+  }
+
   // Storage sync on inputs
   dosenInput.addEventListener('input', (e) => {
     chrome.storage.local.set({ dosen: e.target.value });
@@ -930,7 +1076,8 @@ function injectUI() {
       csvBtn.textContent = `📄 ${file.name}`;
       csvBtn.style.borderColor = '#3b82f6';
       csvBtn.style.color = '#3b82f6';
-      renderQueue(parsed, 0);
+      renderQueue(parsed, 0, false);
+      showSummary(parsed);
       checkReadyState();
     } catch (err) {
       alert('Gagal membaca logbook: ' + err.message);
@@ -952,11 +1099,7 @@ function injectUI() {
       const store = tx.objectStore(STORE_NAME);
       store.clear();
       for (const file of files) store.put(file, file.name);
-      tx.oncomplete = () => {
-        shadowRoot.getElementById('file-count').textContent =
-          `${files.length} berkas bukti dari ${files[0].webkitRelativePath.split('/')[0]}`;
-        proofBtn.textContent = '🖼 Tambah berkas bukti';
-      };
+      tx.oncomplete = () => refreshProofs(files[0].webkitRelativePath.split('/')[0]);
       tx.onabort = () => alert('Gagal menyimpan folder bukti.');
     } catch (err) {
       alert('Gagal membaca folder: ' + err.message);
@@ -968,26 +1111,21 @@ function injectUI() {
     const files = e.target.files;
     if (files.length === 0) return;
 
-    let successCount = 0;
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+    const selected = Array.from(files);
+    proofFilesInput.value = '';
+    for (const file of selected) {
       try {
         await saveFileToDB(file.name, file);
-        successCount++;
       } catch (err) {
-        console.error(`Gagal menyimpan berkas ${file.name}:`, err);
+        console.error('Gagal menyimpan berkas ' + file.name, err);
       }
     }
-
-    shadowRoot.getElementById('file-count').textContent = `${successCount} berkas bukti tersimpan di memori peramban`;
-    proofBtn.textContent = `🖼 Berhasil Memuat ${successCount} Berkas`;
-    proofBtn.style.borderColor = '#10b981';
-    proofBtn.style.color = '#10b981';
+    await refreshProofs();
   });
 
   // Start Button Event
   startBtn.addEventListener('click', () => {
-    chrome.storage.local.get(['automatorActive', 'deleteState'], (res) => {
+    chrome.storage.local.get(['automatorActive', 'deleteState', 'currentIndex'], (res) => {
       if (res.deleteState && res.deleteState.active) {
         updateStatusText('⚠️ Hentikan proses Hapus Log terlebih dahulu sebelum memulai pengisian.');
         return;
@@ -996,6 +1134,7 @@ function injectUI() {
         // Stop Automation
         chrome.storage.local.set({ automatorActive: false }, () => {
           setAutomatingUI(false);
+          renderQueue(previewQueue, res.currentIndex || 0, false);
           updateStatusText('Otomasi dijeda.');
         });
       } else {
@@ -1003,6 +1142,7 @@ function injectUI() {
         // Forget the open logbook so the row is matched again through Aktivitas
         chrome.storage.local.set({ automatorActive: true, logbook: '' }, () => {
           setAutomatingUI(true);
+          renderQueue(previewQueue, res.currentIndex || 0);
           updateStatusText('Otomasi dimulai. Mengalihkan/mengisi formulir...');
           runAutomationStep();
         });
@@ -1015,6 +1155,8 @@ function injectUI() {
     if (confirm('Apakah Anda yakin ingin mengatur ulang semua konfigurasi dan berkas yang telah dimuat?')) {
       chrome.storage.local.clear(() => {
         clearDB().then(() => {
+          previewQueue = [];
+          proofNames = new Set();
           // Reset UI elements
           dosenInput.value = '';
           rowInput.value = '';
@@ -1049,26 +1191,11 @@ function injectUI() {
       csvBtn.style.borderColor = '#3b82f6';
       csvBtn.style.color = '#3b82f6';
     }
-    if (res.queue) {
-      renderQueue(res.queue, res.currentIndex || 0);
+    if (res.queue?.length) {
+      renderQueue(res.queue, res.currentIndex || 0, res.automatorActive === true);
+      showSummary(res.queue);
     }
-
-    // Check IndexedDB file count to display
-    openDB().then((db) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.getAllKeys();
-      req.onsuccess = () => {
-        const count = req.result.length;
-        if (count > 0) {
-          shadowRoot.getElementById('file-count').textContent = `${count} berkas bukti tersimpan di memori peramban`;
-          proofBtn.textContent = `🖼 Berhasil Memuat ${count} Berkas`;
-          proofBtn.style.borderColor = '#10b981';
-          proofBtn.style.color = '#10b981';
-        }
-      };
-    });
-
+    refreshProofs();
     checkReadyState();
 
     const resumedDelete = window.IPBLogbookDelete && window.IPBLogbookDelete.resumeIfActive(res.deleteState);
@@ -1121,7 +1248,7 @@ function updateStatusText(text) {
   }
 }
 
-function renderQueue(queue, currentIndex) {
+function renderQueue(queue, currentIndex, active = true) {
   const container = shadowRoot.getElementById('queue-list');
   const section = shadowRoot.getElementById('queue-section');
   const title = shadowRoot.getElementById('queue-title');
@@ -1145,7 +1272,7 @@ function renderQueue(queue, currentIndex) {
     if (i < currentIndex) {
       statusClass = 'status-success';
       statusLabel = 'Selesai';
-    } else if (i === currentIndex) {
+    } else if (active && i === currentIndex) {
       statusClass = 'status-filling';
       statusLabel = 'Sedang Diisi';
     }
@@ -1454,7 +1581,7 @@ async function runAutomationStep() {
         // 9. File Upload (Programmatic setting using DataTransfer from IndexedDB)
         const fileInput = document.querySelector('#File');
         if (fileInput && row.file) {
-          const filename = row.file.trim().split(/[\\/]/).pop();
+          const filename = proofName(row.file);
           const fileObj = await getFileFromDB(filename);
           if (fileObj) {
             const dataTransfer = new DataTransfer();

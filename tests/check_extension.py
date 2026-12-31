@@ -104,6 +104,16 @@ def run_case(portal, start_url=AKTIVITAS, restarts=0, proof="bukti.png", semeste
             page.locator(".queue-item-date", has_text="02/09/2026").wait_for(state="attached")
         else:
             page.locator("#csv-file").set_input_files({"name": "d.csv", "mimeType": "text/csv", "buffer": CSV.encode()})
+        if xlsx:
+            page.locator("#proof-status", has_text="1 dari 1").wait_for()
+            assert page.locator("#total-time").inner_text() == "8 jam"
+        elif proof != "bukti.png":
+            page.locator("#proof-status", has_text="0 dari 3").wait_for()
+            assert "Baris 3 · bukti.png" in page.locator("#missing-proofs").inner_text()
+        else:
+            page.locator("#proof-status", has_text="3 dari 3").wait_for()
+            assert page.locator("#total-time").inner_text() == "24 jam"
+            assert page.locator("#missing-proofs").is_hidden()
         for _ in range(restarts + 1):
             page.locator("#start-btn:enabled", has_text="Mulai").wait_for()
             # A restart keeps showing the previous result until the click is handled.
