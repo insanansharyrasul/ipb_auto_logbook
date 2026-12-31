@@ -1,0 +1,113 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:07.760
+Di sini gue mau nunjukin tutorial auto logbook dari
+file Excel, sekaligus mengunggah bukti secara otomatis.
+
+00:00:07.760 --> 00:00:14.080
+Proyek ini dibuat oleh Insan. Ini proyek open source.
+
+00:00:14.080 --> 00:00:20.720
+Semua orang bisa berkontribusi untuk memperbaiki proyek
+ini.
+
+00:00:20.720 --> 00:00:28.640
+Silakan kasih kritik dan saran. Di sini gue akan pakai
+ekstensi Chrome.
+
+00:00:28.640 --> 00:00:35.360
+Pastikan Chrome sudah terpasang. Unduh ekstensinya.
+
+00:00:35.360 --> 00:00:42.080
+Setelah ZIP ekstensi diunduh, ekstrak ke folder seperti
+ini.
+
+00:00:42.080 --> 00:00:47.600
+Selanjutnya, siapkan logbook dan dokumentasi kegiatan.
+
+00:00:47.600 --> 00:00:54.400
+Sesuaikan format logbook. Ada kolom tanggal, mulai,
+selesai, dan seterusnya.
+
+00:00:54.400 --> 00:01:02.400
+Kolom terakhir adalah berita. Kamu bisa menyiapkan
+datanya di Excel.
+
+00:01:02.400 --> 00:01:09.440
+Di tutorial ini gue pakai Excel. Silakan isi sesuai
+kegiatanmu.
+
+00:01:09.440 --> 00:01:16.240
+Khusus kolom file, sesuaikan dengan berkas yang kamu
+simpan.
+
+00:01:17.040 --> 00:01:24.240
+Di contoh ini ada file logbook dan folder untuk
+menyimpan bukti kegiatan.
+
+00:01:24.240 --> 00:01:33.040
+Folder itu berisi bukti kegiatan. Sesuaikan isian
+dengan nama berkasnya.
+
+00:01:33.040 --> 00:01:40.000
+Lengkapi kolom lainnya, lalu simpan sebagai CSV jika
+diperlukan.
+
+00:01:40.000 --> 00:01:45.440
+Kalau tidak bisa mengonversi langsung, ada situs
+konversi yang bisa dipakai.
+
+00:01:45.600 --> 00:01:54.320
+Cari konverter Excel ke CSV, lalu simpan hasil
+konversinya.
+
+00:01:54.320 --> 00:02:00.880
+Selanjutnya, buka Chrome dan masuk ke halaman
+pengelolaan ekstensi.
+
+00:02:01.680 --> 00:02:09.120
+Aktifkan Developer mode di kanan atas, lalu klik Load
+unpacked.
+
+00:02:09.920 --> 00:02:15.280
+Pilih folder yang tadi diekstrak. Ekstensinya akan
+muncul di daftar.
+
+00:02:15.920 --> 00:02:22.320
+Akun portal di contoh ini sudah masuk. Pastikan
+aktivitasnya sudah tersedia.
+
+00:02:23.440 --> 00:02:28.640
+Buka detail kegiatan yang sudah siap untuk diisi
+logbooknya.
+
+00:02:29.360 --> 00:02:37.120
+Isi detailnya di panel ekstensi, seperti nama dosen dan
+nomor baris kegiatan.
+
+00:02:37.200 --> 00:02:44.880
+Di contoh ini nomor barisnya 10, untuk semester ganjil.
+
+00:02:45.440 --> 00:02:51.760
+Klik Unggah Logbook, lalu pilih berkas logbook yang
+sudah disiapkan.
+
+00:02:51.760 --> 00:03:01.120
+Untuk memasukkan bukti, pilih folder tempat
+dokumentasimu disimpan.
+
+00:03:01.120 --> 00:03:06.960
+Pilih folder dokumentasi yang sesuai untuk memuat
+berkas bukti.
+
+00:03:07.920 --> 00:03:15.200
+Di contoh ini ada 22 berkas. Cek apakah antrean logbook
+sudah sesuai.
+
+00:03:15.200 --> 00:03:25.310
+Kalau sudah sesuai, jalankan pengisian logbook. Itu
+saja untuk tutorial ini.
+
+00:03:25.310 --> 00:03:32.590
+Foto dan dokumen bukti juga diunggah otomatis. Terima
+kasih.

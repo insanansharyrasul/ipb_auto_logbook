@@ -7,9 +7,17 @@ description: Pasang aplikasi, pilih aktivitas, dan kirim logbook dari CSV.
 
 Unduh file untuk sistemmu dari [halaman utama](../../#unduh). Aplikasi memakai Microsoft Edge atau Google Chrome yang sudah terpasang.
 
-:::note[Peringatan Windows]
-Aplikasinya belum ditandatangani, jadi Windows bisa menampilkan peringatan saat pertama dibuka. Pastikan filenya dari halaman ini atau GitHub, lalu pilih **More info → Run anyway**.
-:::
+### Peringatan Windows
+
+Installer belum ditandatangani, sehingga Windows mungkin menampilkan peringatan. Unduh dari [rilis resmi proyek](https://github.com/insanansharyrasul/ipb_auto_logbook/releases/latest) dan cocokkan SHA-256 untuk berkas serta versi yang sama sebelum menjalankannya. GitHub menampilkan SHA-256 di bagian **Assets**. Kamu juga bisa melihatnya di bagian [Unduh](../../#unduh) jika tersedia.
+
+Dari folder unduhan, jalankan perintah berikut di PowerShell.
+
+```powershell
+Get-FileHash .\IPB-Auto-Logbook-Setup.exe -Algorithm SHA256
+```
+
+Jika hasilnya berbeda, hentikan pemasangan dan unduh ulang dari GitHub. Checksum membantu memeriksa isi berkas dan tidak menggantikan tanda tangan digital penerbit.
 
 ## Siapkan data
 

@@ -22,3 +22,8 @@ npm run build        # type check and build to dist/
 `npm run build` writes plain files to `dist/`. Upload them to any static host; there is nothing to run on the server. If the site lives in a subfolder, set `base` in `astro.config.mjs` before building.
 
 On Vercel, import the repository and set **Root Directory** to `web`.
+
+The build reads the latest public GitHub release to show its version and the
+Windows installer's SHA-256. The installer link points to the same tagged
+release as the displayed checksum. Rebuild after publishing a GitHub release
+to update both. Builds without GitHub access use the latest-release links.

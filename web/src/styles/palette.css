@@ -1,0 +1,13 @@
+/* Desktop palette from src/gui/qml/Theme.js. */
+:root {
+  --desktop-accent: #ea6a2a;
+  --desktop-accent-hover: #d95d20;
+  --desktop-bg: #f5f6f7;
+  --desktop-nav: #fafafa;
+  --desktop-surface: #fff;
+  --desktop-border: #e4e4e7;
+  --desktop-text: #18181b;
+  --desktop-text-soft: #3f3f46;
+  --desktop-success: #2e7d32;
+  --orange-link: #a63f12;
+}

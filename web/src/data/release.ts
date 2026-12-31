@@ -15,3 +15,22 @@ export const extension = {
   file: 'IPB-Auto-Logbook-Chrome-Extension.zip',
   url: `${latest}/IPB-Auto-Logbook-Chrome-Extension.zip`,
 };
+
+export async function getLatestRelease() {
+  try {
+    const response = await fetch('https://api.github.com/repos/insanansharyrasul/ipb_auto_logbook/releases/latest', {
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return;
+    const { tag_name: tag, assets } = await response.json();
+    if (typeof tag !== 'string' || !/^v?\d+\.\d+\.\d+(?:[-.][\w.-]+)?$/.test(tag) || !Array.isArray(assets)) return;
+    const installer = assets.find(asset => asset.name === downloads[0].file);
+    const checksum = typeof installer?.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(installer.digest)
+      ? installer.digest.slice(7)
+      : undefined;
+    return { tag, checksum };
+  } catch {
+    // GitHub can be unavailable during a build. The latest-release links still work.
+    return;
+  }
+}
