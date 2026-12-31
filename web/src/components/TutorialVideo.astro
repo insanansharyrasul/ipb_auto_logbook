@@ -1,10 +1,12 @@
 ---
-const video = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/tutorial-ekstensi-chrome.mp4`;
+const tutorial = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/tutorial-ekstensi-chrome`;
+const video = `${tutorial}.mp4`;
 ---
 
 <figure>
-  <video aria-label="Tutorial IPB Auto Logbook untuk ekstensi Chrome" controls playsinline preload="none" width="1660" height="1080">
+  <video aria-label="Tutorial IPB Auto Logbook untuk ekstensi Chrome" controls playsinline preload="none" poster={`${tutorial}.webp`} width="1440" height="936">
     <source src={video} type="video/mp4" />
+    <track kind="captions" src={`${tutorial}.id.vtt`} srclang="id" label="Bahasa Indonesia" />
   </video>
   <figcaption>Video oleh Raihan Putra Kirana · <a href={video} download>Unduh video (MP4)</a></figcaption>
 </figure>

@@ -1,14 +1,18 @@
-:root,
-:root[data-theme='light'] {
+@import './palette.css';
+
+:root {
   --sl-font: 'Plus Jakarta Sans Variable', sans-serif;
-  --sl-color-accent-low: #dce4fb;
-  --sl-color-accent: #263c92;
-  --sl-color-accent-high: #17265f;
+  --sl-color-accent-low: #452318;
+  --sl-color-accent: #ff9e70;
+  --sl-color-accent-high: #ffdecf;
+  --sl-color-black: var(--desktop-text);
+  --sl-color-gray-6: #27272a;
 }
-.header {
-  background: #fff;
-}
-/* The divider in front of the removed theme menu. */
-.header .social-icons::after {
-  display: none;
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ffe6d8;
+  --sl-color-accent: var(--orange-link);
+  --sl-color-accent-high: #702704;
+  --sl-color-black: var(--desktop-bg);
+  --sl-color-gray-6: var(--desktop-nav);
 }
