@@ -28,9 +28,14 @@ export async function getLatestRelease() {
     const checksum = typeof installer?.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(installer.digest)
       ? installer.digest.slice(7)
       : undefined;
-    return { tag, checksum };
+    return {
+      tag,
+      checksum,
+      url: `${repo}/releases/tag/${tag}`,
+      windowsUrl: checksum ? `${repo}/releases/download/${tag}/${downloads[0].file}` : downloads[0].url,
+    };
   } catch {
-    // GitHub can be unavailable during a build. The latest-release links still work.
+    // Keep the page's existing release information if the request fails.
     return;
   }
 }

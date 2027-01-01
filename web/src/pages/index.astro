@@ -14,9 +14,8 @@ const order = ['docs', 'docs/csv-dengan-ai', 'docs/aplikasi', 'docs/ekstensi', '
 const guides = (await getCollection('docs', (d) => order.includes(d.id))).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 
 const release = await getLatestRelease();
-const releaseUrl = release ? `${repo}/releases/tag/${release.tag}` : `${repo}/releases/latest`;
-const windowsFile = release?.checksum ? `${repo}/releases/download/${release.tag}/${downloads[0].file}` : downloads[0].url;
-const platformDownloads = [{ ...downloads[0], url: windowsFile }, ...downloads.slice(1)];
+const releaseUrl = release?.url ?? `${repo}/releases/latest`;
+const platformDownloads = [{ ...downloads[0], url: release?.windowsUrl ?? downloads[0].url }, ...downloads.slice(1)];
 const canonical = new URL(base + '/', Astro.site);
 
 const title = 'IPB Auto Logbook';
@@ -62,7 +61,7 @@ const faqs = [
     </header>
     <main id="isi">
     <div class="hero">
-      <a class="release" href={releaseUrl}>{release ? `Rilis ${release.tag}` : 'Lihat rilis terbaru'} <span aria-hidden="true">→</span></a>
+      <a class="release" href={releaseUrl}><span id="release-label">{release ? `Rilis ${release.tag}` : 'Lihat rilis terbaru'}</span> <span aria-hidden="true">→</span></a>
       <h1>Isi logbook IPB<br/>sekali jalan.</h1>
       <p>Siapkan satu file Excel atau CSV dan folder bukti. IPB Auto Logbook mengisi setiap kegiatan dan mengunggah buktinya ke Student Portal secara otomatis.</p>
       <div class="actions">
@@ -104,14 +103,14 @@ const faqs = [
             {platformDownloads.map((d) => (
               <li>
                 <div><h3>{d.name}</h3><p>{d.how}</p></div>
-                <a class="button" href={d.url} aria-label={`Unduh untuk ${d.name}`}>Unduh</a>
+                <a class="button" href={d.url} data-platform={d.id} aria-label={`Unduh untuk ${d.name}`}>Unduh</a>
               </li>
             ))}
           </ul>
           <details>
             <summary>Periksa installer Windows</summary>
             <p>Installer belum ditandatangani. Ambil berkas dari rilis resmi proyek di GitHub. Cocokkan SHA-256 sebelum menjalankannya.</p>
-            {release?.checksum && <p>SHA-256 untuk {downloads[0].file} ({release.tag}) <code>{release.checksum}</code></p>}
+            <p id="windows-checksum" hidden={!release?.checksum}>SHA-256 untuk {downloads[0].file} (<span>{release?.tag}</span>) <code>{release?.checksum}</code></p>
             <a class="more" href={`${docs}/aplikasi/#peringatan-windows`}>Cara memeriksa unduhan</a>
           </details>
         </div>
@@ -177,6 +176,8 @@ const faqs = [
     </footer>
 
     <script>
+    import { getLatestRelease } from '../data/release';
+
       const main = document.querySelector<HTMLAnchorElement>('#main-download')!;
       const list: { id: string; name: string; url: string }[] = JSON.parse(main.dataset.downloads!);
       const ua = navigator.userAgent;
@@ -191,6 +192,19 @@ const faqs = [
         main.href = pick.url;
         main.querySelector('span')!.textContent = `Unduh untuk ${pick.name}`;
       }
+
+    void getLatestRelease().then((release) => {
+      if (!release) return;
+      document.querySelector<HTMLAnchorElement>('.release')!.href = release.url;
+      document.querySelector('#release-label')!.textContent = `Rilis ${release.tag}`;
+      document.querySelector<HTMLAnchorElement>('[data-platform="windows"]')!.href = release.windowsUrl;
+      if (pick?.id === 'windows') main.href = release.windowsUrl;
+
+      const checksum = document.querySelector<HTMLParagraphElement>('#windows-checksum')!;
+      checksum.querySelector('span')!.textContent = release.tag;
+      checksum.querySelector('code')!.textContent = release.checksum ?? '';
+      checksum.hidden = !release.checksum;
+    });
 
       const copy = document.querySelector<HTMLButtonElement>('#copy')!;
       copy.addEventListener('click', async () => {

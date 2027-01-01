@@ -24,6 +24,7 @@ npm run build        # type check and build to dist/
 On Vercel, import the repository and set **Root Directory** to `web`.
 
 The build reads the latest public GitHub release to show its version and the
-Windows installer's SHA-256. The installer link points to the same tagged
-release as the displayed checksum. Rebuild after publishing a GitHub release
-to update both. Builds without GitHub access use the latest-release links.
+Windows installer's SHA-256. The browser refreshes both when the landing page
+loads, so publishing a release does not require rebuilding the website. The
+installer link points to the same tagged release as the displayed checksum.
+If GitHub is unavailable during the build, the page uses the latest-release links.
