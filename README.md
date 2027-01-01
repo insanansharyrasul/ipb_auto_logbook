@@ -302,6 +302,7 @@ ipb_auto_logbook/
 * **Naufal Akmal Rizqulloh** - [@naufalarizq](https://github.com/naufalarizq)
 * **Aldi Pramudya** - [@stezd](https://github.com/stezd)
 * **Berton Adiwidya Wibowo** - [@badiwidya](https://github.com/badiwidya)
+* **Adhiya Radhin Fasya** - [@adhiya-r](https://github.com/adhiya-r)
 
 ---
 
