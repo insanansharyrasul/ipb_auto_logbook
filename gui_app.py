@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import QApplication
 
 from src.gui.controller import AppController
 
-APP_VERSION = "4.1.0"  # QML reads it as Qt.application.version
+APP_VERSION = "4.2.0"  # QML reads it as Qt.application.version
 
 # PyInstaller points __file__ into the bundle, where the spec copies src/gui/qml.
 MAIN_QML = Path(__file__).resolve().parent / "src" / "gui" / "qml" / "Main.qml"
