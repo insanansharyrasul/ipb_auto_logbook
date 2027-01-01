@@ -9,4 +9,5 @@ export const contributors = [
   { name: 'Naufal Akmal Rizqulloh', github: 'naufalarizq' },
   { name: 'Aldi Pramudya', github: 'stezd' },
   { name: 'Berton Adiwidya Wibowo', github: 'badiwidya' },
+  { name: 'Adhiya Radhin Fasya', github: 'adhiya-r' },
 ];

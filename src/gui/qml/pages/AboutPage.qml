@@ -171,7 +171,7 @@ Item {
                 Layout.fillWidth: true
 
                 Repeater {
-                    model: ["Aghnat Hasya Sayyidina (https://github.com/AghnatHs)", "Rafif Farras (https://github.com/Raphcel)", "Raihan Putra Kirana (https://github.com/raihanpka)", "Walid Nadirul Ahnaf (https://github.com/walidan-nadilaw)", "Naufal Akmal Rizqulloh (https://github.com/naufalarizq)", "Aldi Pramudya (https://github.com/stezd)", "Berton Adiwidya Wibowo (https://github.com/badiwidya)"]
+                    model: ["Aghnat Hasya Sayyidina (https://github.com/AghnatHs)", "Rafif Farras (https://github.com/Raphcel)", "Raihan Putra Kirana (https://github.com/raihanpka)", "Walid Nadirul Ahnaf (https://github.com/walidan-nadilaw)", "Naufal Akmal Rizqulloh (https://github.com/naufalarizq)", "Aldi Pramudya (https://github.com/stezd)", "Berton Adiwidya Wibowo (https://github.com/badiwidya)", "Adhiya Radhin Fasya (https://github.com/adhiya-r)"]
 
                     Text {
                         required property string modelData
