@@ -7,6 +7,7 @@ import { contributors, creator } from '../data/contributors';
 import desktop from '../assets/ipb-desktop.png?url';
 import { csvPrompt } from '../data/prompt';
 import { downloads, extension, getLatestRelease, repo } from '../data/release';
+import stats from '../data/github-stats.json';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const docs = `${base}/docs`;
@@ -17,6 +18,14 @@ const release = await getLatestRelease();
 const releaseUrl = release?.url ?? `${repo}/releases/latest`;
 const platformDownloads = [{ ...downloads[0], url: release?.windowsUrl ?? downloads[0].url }, ...downloads.slice(1)];
 const canonical = new URL(base + '/', Astro.site);
+const starHistoryRepo = new URL(repo).pathname.slice(1);
+const statLabels = {
+  downloads: 'Total unduhan',
+  windowsInstallerDownloads: 'Unduhan installer Windows',
+  releases: 'Rilis publik',
+  stars: 'Bintang GitHub',
+  forks: 'Fork GitHub',
+} satisfies Record<keyof typeof stats, string>;
 
 const title = 'IPB Auto Logbook';
 const description = 'Isi logbook Student Portal IPB sekaligus dari satu file CSV atau XLSX. Gratis, open source, untuk Windows, macOS, Linux, dan Chrome.';
@@ -128,6 +137,31 @@ const faqs = [
       </div>
     </section>
 
+    <section class="band" aria-labelledby="github-stats-title">
+      <div class="split">
+        <div>
+          <h2 id="github-stats-title">Statistik GitHub</h2>
+          <dl id="github-stats" class="stats-grid">
+            {(Object.keys(statLabels) as (keyof typeof stats)[]).map(key => (
+              <div>
+                <dt>{statLabels[key]}</dt>
+                <dd data-stat={key}>{stats[key].toLocaleString('id-ID')}</dd>
+              </div>
+            ))}
+          </dl>
+          <a class="more" href={`${repo}/releases`}>Lihat rilis di GitHub</a>
+        </div>
+        <figure class="star-history">
+          <a href={`https://www.star-history.com/#${starHistoryRepo}&Date`}>
+            <img src={`https://api.star-history.com/svg?repos=${starHistoryRepo}&type=Date`}
+              width="800" height="533" loading="lazy" referrerpolicy="no-referrer"
+              alt="Buka grafik perubahan jumlah bintang IPB Auto Logbook dari waktu ke waktu" />
+          </a>
+          <figcaption>Riwayat bintang GitHub · Star History</figcaption>
+        </figure>
+      </div>
+    </section>
+
     <section id="privasi" class="band">
       <div class="split">
         <h2>Password dan logbookmu tidak lewat server kami</h2>
@@ -205,6 +239,21 @@ const faqs = [
       checksum.querySelector('code')!.textContent = release.checksum ?? '';
       checksum.hidden = !release.checksum;
     });
+
+      void fetch('https://raw.githubusercontent.com/insanansharyrasul/ipb_auto_logbook/HEAD/web/src/data/github-stats.json', {
+        signal: AbortSignal.timeout(2500),
+      }).then(async (response) => {
+        if (!response.ok) return;
+        const stats = await response.json();
+        const fields = [...document.querySelectorAll<HTMLElement>('#github-stats [data-stat]')];
+        const values = fields.map(field => stats?.[field.dataset.stat!]);
+        if (!values.every(value => Number.isSafeInteger(value) && value >= 0)) return;
+        fields.forEach((field, index) => {
+          field.textContent = values[index].toLocaleString('id-ID');
+        });
+      }).catch(() => {
+        // Keep the statistics rendered at build time if GitHub is unavailable.
+      });
 
       const copy = document.querySelector<HTMLButtonElement>('#copy')!;
       copy.addEventListener('click', async () => {

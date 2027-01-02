@@ -72,6 +72,24 @@ Download the file for your system from the [latest release](https://github.com/i
 | macOS            | `IPB-Auto-Logbook-macOS.zip`           |
 | Chrome Extension | `IPB-Auto-Logbook-Chrome-Extension.zip` |
 
+[![Release asset downloads][downloads-badge]][releases] [![Windows installer downloads][windows-badge]][releases] [![Public releases][releases-badge]][releases] [![GitHub stars][stars-badge]][stargazers] [![GitHub forks][forks-badge]][forks]
+
+[downloads-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.downloads&label=Asset%20downloads
+[windows-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.windowsInstallerDownloads&label=Windows%20installer%20downloads
+[releases-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.releases&label=Public%20releases
+[stars-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.stars&label=GitHub%20stars
+[forks-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.forks&label=GitHub%20forks
+[releases]: https://github.com/insanansharyrasul/ipb_auto_logbook/releases
+[stargazers]: https://github.com/insanansharyrasul/ipb_auto_logbook/stargazers
+[forks]: https://github.com/insanansharyrasul/ipb_auto_logbook/forks
+
+<details>
+<summary>GitHub star history</summary>
+
+[![GitHub star history chart for IPB Auto Logbook](https://api.star-history.com/svg?repos=insanansharyrasul/ipb_auto_logbook&type=Date)](https://www.star-history.com/#insanansharyrasul/ipb_auto_logbook&Date)
+
+</details>
+
 For the desktop app:
 
 1. On Windows, run the setup file. For an archive, extract it into its own folder.
