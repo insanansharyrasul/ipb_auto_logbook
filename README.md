@@ -74,11 +74,11 @@ Download the file for your system from the [latest release](https://github.com/i
 
 [![Release asset downloads][downloads-badge]][releases] [![Windows installer downloads][windows-badge]][releases] [![Public releases][releases-badge]][releases] [![GitHub stars][stars-badge]][stargazers] [![GitHub forks][forks-badge]][forks]
 
-[downloads-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.downloads&label=Asset%20downloads
-[windows-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.windowsInstallerDownloads&label=Windows%20installer%20downloads
-[releases-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.releases&label=Public%20releases
-[stars-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.stars&label=GitHub%20stars
-[forks-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2FHEAD%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.forks&label=GitHub%20forks
+[downloads-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2Fgithub-statistics%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.downloads&label=Asset%20downloads
+[windows-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2Fgithub-statistics%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.windowsInstallerDownloads&label=Windows%20installer%20downloads
+[releases-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2Fgithub-statistics%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.releases&label=Public%20releases
+[stars-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2Fgithub-statistics%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.stars&label=GitHub%20stars
+[forks-badge]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Finsanansharyrasul%2Fipb_auto_logbook%2Fgithub-statistics%2Fweb%2Fsrc%2Fdata%2Fgithub-stats.json&query=%24.forks&label=GitHub%20forks
 [releases]: https://github.com/insanansharyrasul/ipb_auto_logbook/releases
 [stargazers]: https://github.com/insanansharyrasul/ipb_auto_logbook/stargazers
 [forks]: https://github.com/insanansharyrasul/ipb_auto_logbook/forks

@@ -240,7 +240,7 @@ const faqs = [
       checksum.hidden = !release.checksum;
     });
 
-      void fetch('https://raw.githubusercontent.com/insanansharyrasul/ipb_auto_logbook/HEAD/web/src/data/github-stats.json', {
+      void fetch('https://raw.githubusercontent.com/insanansharyrasul/ipb_auto_logbook/github-statistics/web/src/data/github-stats.json', {
         signal: AbortSignal.timeout(2500),
       }).then(async (response) => {
         if (!response.ok) return;
