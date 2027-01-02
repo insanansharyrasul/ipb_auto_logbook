@@ -17,7 +17,7 @@ IPB Auto Logbook mengisi logbook di Student Portal IPB dari satu file CSV. Kamu 
 ## Yang perlu disiapkan
 
 1. Aktivitasmu sudah ada di portal, di menu **Kemahasiswaan → Aktivitas**.
-2. Satu CSV berisi kegiatanmu. Cara tercepat adalah [membuatnya dengan AI](csv-dengan-ai/). Kolomnya dijelaskan di [format CSV](format-csv/).
+2. Satu file CSV atau XLSX berisi kegiatanmu. [Unduh template dan isi di Google Sheets](format-csv/), atau [buat CSV dengan AI](csv-dengan-ai/).
 3. Satu file bukti untuk setiap baris: PNG, JPG, atau PDF, maksimal 10 MB.
 
 :::tip[Coba sedikit dulu]
