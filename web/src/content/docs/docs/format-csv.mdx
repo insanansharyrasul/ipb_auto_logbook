@@ -1,0 +1,46 @@
+---
+title: Format CSV dan XLSX
+description: Unduh template logbook dan isi lewat Excel atau Google Sheets.
+---
+
+import { LinkButton } from '@astrojs/starlight/components';
+export const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+## Unduh template logbook
+
+<LinkButton href={`${base}/template-logbook.xlsx`} download>Unduh template Excel (.xlsx)</LinkButton>
+<LinkButton href={`${base}/template-logbook.csv`} variant="secondary" download>Unduh template CSV (.csv)</LinkButton>
+
+Ganti dua baris contoh dengan kegiatanmu mulai dari baris 2. Pertahankan nama kolom di baris 1 dan isi satu kegiatan per baris.
+
+## Buka template di Google Sheets
+
+1. Buka [Google Sheets](https://sheets.google.com/) di komputer dan buat spreadsheet kosong.
+2. Pilih **File → Impor → Upload**, lalu pilih template yang sudah diunduh.
+3. Pilih **Buat spreadsheet baru**. Jika mengimpor CSV, pilih **Koma** sebagai pemisah dan hapus centang opsi konversi teks menjadi angka, tanggal, dan formula. Klik **Impor data**, lalu buka spreadsheet hasil impor.
+4. Pilih kolom A–C (`tanggal`, `mulai`, dan `selesai`), lalu pilih **Format → Angka → Teks biasa** sebelum menempel atau mengetik data. Jika menyalin dari spreadsheet lain, gunakan **Tempel khusus → Hanya nilai**. Pastikan tanggal tampil seperti `02/09/2026` (DD/MM/YYYY) dan jam seperti `08:00` (HH:MM).
+5. Setelah selesai mengisi, buka tab logbook lalu pilih **File → Download → Nilai yang dipisahkan koma (.csv)** atau **Microsoft Excel (.xlsx)**. Gunakan file unduhan di aplikasi desktop atau ekstensi Chrome.
+
+[Panduan impor dari Google](https://support.google.com/docs/answer/40608?hl=id)
+
+## Kolom logbook
+
+Untuk XLSX, gunakan lembar pertama. Pilih folder bukti di aplikasi dan tulis nama file beserta ekstensinya tanpa awalan folder.
+
+Baris pertama berisi nama kolom dengan huruf kecil. Setiap baris setelahnya adalah satu entri logbook.
+
+| Kolom | Isi | Contoh |
+| :-- | :-- | :-- |
+| `tanggal` | Hari/bulan/tahun | `02/09/2026` |
+| `mulai` | Jam mulai | `08:00` |
+| `selesai` | Jam selesai | `16:00` |
+| `keterangan` | Apa yang kamu kerjakan | `Diskusi pembagian tugas` |
+| `file` | Bukti untuk baris ini | `rapat.jpg` |
+| `tipe` | `offline`, `online`, atau `hybrid` | `offline` |
+| `lokasi` | Tempat kegiatan | `Kantor Bogor` |
+| `berita` | `kegiatan`, `ujian`, atau `bimbingan` | `kegiatan` |
+| `dosen` | Tidak wajib. Dosen tambahan khusus baris ini, pisahkan dengan `;` | `Dr. Contoh Satu, M.Si.` |
+
+## Semua isi masuk ke satu kolom di Excel
+
+Pilih kolom A, buka **Data → Text to Columns → Delimited**, lalu centang pemisah yang dipakai filemu: **Comma** atau **Semicolon**.
