@@ -65,6 +65,7 @@ jobs:
       - name: Stage and package (Linux)
         if: matrix.platform == 'Linux'
         run: |
+          test ! -e dist/IPB-Auto-Logbook/_internal/libstdc++.so.6
           cp data.csv dist/IPB-Auto-Logbook/
           cp -r files dist/IPB-Auto-Logbook/files
           cd dist/IPB-Auto-Logbook && tar -czf ../../${{ matrix.artifact_name }} *

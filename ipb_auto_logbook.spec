@@ -1,10 +1,12 @@
-# PyInstaller spec: builds the Windows GUI as a onedir bundle.
+# PyInstaller spec: builds the GUI as a onedir bundle.
 #
 # Run: pyinstaller ipb_auto_logbook.spec
 #
 # No Chromium is bundled: the app drives the user's system Edge/Chrome, or a
 # Chromium from `playwright install chromium` (see LogbookAutomator._launch_browser).
 # Only Playwright's own driver is collected.
+
+import sys
 
 from PyInstaller.utils.hooks import collect_all
 
@@ -19,6 +21,11 @@ a = Analysis(
     hiddenimports=hiddenimports,
     excludes=["pandas", "numpy", "tkinter"],
 )
+
+if sys.platform == "linux":
+    # System graphics drivers can require newer C++ symbols than the build host provides.
+    a.binaries = [entry for entry in a.binaries if entry[0] != "libstdc++.so.6"]
+
 pyz = PYZ(a.pure)
 
 exe = EXE(
