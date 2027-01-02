@@ -94,6 +94,15 @@ details p { max-width: 68ch; padding-bottom: 12px; }
 .ext ol { padding-left: 1.300em; margin-block: 24px 12px; display: grid; gap: 14px; }
 .ext li::marker { font-weight: 750; color: var(--ink); }
 
+.stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(12px, 3vw, 32px); margin: 24px 0 6px; }
+.stats-grid > div { display: flex; flex-direction: column; padding: 12px 0 14px; border-top: 1px solid var(--rule); }
+.stats-grid dt { font-size: 14px; color: var(--soft); }
+.stats-grid dd { order: -1; margin: 0 0 2px; font-size: clamp(24px, 3vw, 32px); font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.star-history { align-self: center; border: 1px solid var(--rule); border-radius: 12px; background: var(--desktop-surface); }
+.star-history a, .star-history img { display: block; border-radius: 11px 11px 0 0; }
+.star-history img { width: 100%; height: auto; background: #fff; }
+.star-history figcaption { padding-inline: 12px; }
+
 .band { border-top: 1px solid var(--rule); }
 .people { list-style: none; padding: 0; margin: 8px 0 20px; display: flex; flex-wrap: wrap; gap: 4px 24px; }
 #tentang h3 { margin-top: 28px; }
